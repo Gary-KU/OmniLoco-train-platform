@@ -1,0 +1,17 @@
+{
+  "name": "balance_startup_ablation",
+  "description": "Simulation-only ablation with 5 ms nominal current lag and reduced hip damping.",
+  "controller": "rainforce",
+  "overrides": {
+    "env": {
+      "control": {
+        "leg_kd": 0.008,
+        "leg_differential_kd": 0.008
+      },
+      "motor_model": {
+        "hip_tau_s": 0.0016690437282198967,
+        "wheel_tau_s": 0.0016690437282198967
+      }
+    }
+  }
+}

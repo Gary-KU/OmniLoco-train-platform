@@ -1,83 +1,170 @@
-# WheelLeg · Isaac Gym Preview 4
+# WheelLeg RL · Isaac Gym & MuJoCo
 
-五连杆轮腿机器人的 Isaac Gym 项目，包含独立运行所需的 URDF、网格、闭环近似与 PPO 训练。运行需要 NVIDIA Isaac Gym Preview 4 与 Python 3.8；安装和换电脑使用见[环境指南](docs/COMPANY_SETUP.md)。
+五连杆轮腿机器人（Five-bar Wheel-Legged Robot）强化学习与 Sim2Sim 工程，围绕单一 `wheelleg/` 包组织：**纯 PyTorch 核心（无仿真器依赖）+ Isaac Gym / MuJoCo 双物理后端 + 统一训练/验收/导出工作流**，内置完整的 CAD URDF、碰撞网格、闭环运动学与传感器延迟/噪声仿真。
 
-Isaac Gym 运行命令统一从 **`./manage.sh`** 启动，脚本集中在 [scripts/](scripts/README.md)。根目录旧的 `.sh` 和训练/播放 `.py` 入口已移除；运行 `./manage.sh --help` 查看命令。
+- **仅用 MuJoCo（推荐新用户）**：无需 NVIDIA Isaac Gym SDK，Python 3.10+ 几条命令即可运行键盘演示、物理审计和双后端平衡训练/验收。
+- **Isaac Gym + MuJoCo 双后端**：在 Isaac Gym 中 GPU 高速并行训练共享的 `position_velocity_v1` 策略，再零修改迁移到 MuJoCo 做原生闭环约束验证、微调或导出 TorchScript / ONNX / C 推理代码。
 
-## MuJoCo 与 H723 小网络
+---
 
-独立的 MuJoCo 环境支持物理检查、微调和键盘遥控，不需要 Isaac Gym。
-已发布的 H723 小网络为132输入/6输出、128/64隐藏层，原始FP32权重约100KiB。
-四种子1cm正向跳台和平地站立、行驶短回归通过；不代表实机或更高跳台通过。
+## 目录结构
 
-- [MuJoCo安装与运行](sim2sim/README.md)
-- [H723 / STM32Cube.AI部署说明](docs/STM32_SMALL_POLICY.md)
-- [完整部署包](exports/h723_small_fp32.zip)：ONNX、配套控制参数、验证报告及仿真检查点
+```text
+src/wheelleg/                唯一主 Python 源码包（PyPA src/ 布局）
+├── __init__.py              仓库根路径与 third_party/rsl_rl 注入
+├── config.py                组合式 JSON 配置加载与实验配方解析
+├── core/                    纯 PyTorch 核心（零仿真器耦合，不 import isaacgym / mujoco）
+│   ├── constants.py         关节顺序、单位与共享常量
+│   ├── model/               RobotSpec、CAD 几何、五连杆运动学、闭环约束与一阶电流环
+│   ├── observations/        IMU / 编码器观测、里程计、噪声与延迟队列
+│   ├── control/             可插拔执行链（ExecutionChain / rainforce / direct_pd）与外环控制
+│   └── rewards/             站立平衡、启动响应与精度奖励
+├── learning/                共享 PPO 训练器、策略工厂与检查点校验
+├── backends/                严格隔离的双物理仿真后端
+│   ├── __init__.py          延迟后端工厂 make_environment()
+│   ├── mujoco/              MuJoCo 环境、URDF→MJCF 转换、物理审计与键盘演示
+│   └── isaacgym/            Isaac Gym 并行物理环境封装
+├── workflows/               双后端共享训练、验收与后端契约检查入口
+└── deployment/              静态 CAD 审计与 TorchScript / ONNX / C 导出
 
-网络输出是动作残差，需要配套髋PD、支撑前馈、俯仰保护及航向外环。
-本版航向增益为6；包内有参数和说明，尚不包含完整STM32控制器实现。
+configs/                     唯一配置真源（<robot>/ + common/ + experiments/）
+assets/wheelleg/             CAD URDF、视觉/碰撞网格与闭环锚点元数据
+requirements/                双环境依赖清单（mujoco.txt / isaacgym.txt）
+exports/h723_small/          随仓库提供的轻量 H723 演示权重与部署包（MuJoCo 开箱可跑）
+third_party/rsl_rl/          上游 PPO 与 ActorCritic 组件（BSD-3-Clause）
+tests/                       单元测试、配置契约与架构边界检查
+docs/                        架构说明、命令速查、扩展指南与 STM32 部署说明
+manage.sh                    统一 CLI 入口
+```
+
+---
+
+## Quick Start 1：MuJoCo 开箱体验（无需 Isaac Gym）
+
+适用于 Linux / macOS / Windows（Python 3.10+）。仓库自带轻量策略 `exports/h723_small/checkpoint.pt`，可直接启动键盘演示：
 
 ```bash
+conda create -n wheelleg_mujoco python=3.10 -y
 conda activate wheelleg_mujoco
-python sim2sim/run.py --viewer --terrain ramp --ramp-height .01 --seconds 300
+python -m pip install -r requirements/mujoco.txt
+python -m pip install -e . --no-deps
+
+# 1. 运行物理审计（自动将 URDF 转为 MJCF 并核对质量、惯量、闭环和 IMU 方向）
+./manage.sh mujoco-check
+
+# 2. 启动 MuJoCo 可视化键盘演示（方向键驾驶，Q/E 调腿长，空格停车，R 重置）
+./manage.sh demo --terrain flat --seconds 300
+# 也可以试波浪路或 1 cm 跳台：
+./manage.sh demo --terrain wave --seconds 300
+./manage.sh demo --terrain ramp --ramp-height 0.01 --seconds 300
 ```
 
-## 当前模型：2026-11-25 CAD URDF
+---
 
-运行资产已全部替换为 `wheelleg-cad-urdf-272g-battery.zip`：上连杆 50 mm、下连杆 105 mm、轮半径 32.5 mm。腿长命令范围为 8–13 cm，运动学、传感器编码器状态计算、初始姿态和控制目标同步使用这些尺寸。总质量约 1.4538 kg，已采用后置电池版的质量、质心与惯量，仍需实机标定，详见[当前资产说明](assets/wheelleg/README.md)。
+## Quick Start 2：双后端共享平衡训练（`position_velocity_v1`）
 
-**旧精选权重已从工程移除，不能用于新模型。** 新模型已有下文所述的站立和键盘驾驶版本；检查点保存模型指纹，播放和续训会拒绝不匹配的旧权重。历史文档中的跳跃、阶梯效果属于替换前模型。
+`src/wheelleg/workflows/` 提供 **Isaac Gym 与 MuJoCo 共用同一套观测、动作、传感器噪声/延迟、控制器和电机保护** 的训练与验收流水线：
 
-在本目录执行模型检查和观察：
+- **输入（132 维）**：6 帧历史 × 22 维（13 维带噪延迟 IMU/编码器状态 + 3 维速度/腿长指令 + 6 维上一拍动作）。
+- **输出（6 维）**：前 4 路为相对逆解的髋角偏移（`±0.2 rad`），后 2 路为左右轮前向目标角速度（`±10 rad/s`）。
+- **配置真源**：全部定义在 [configs/](configs/)，每次训练自动落盘 `resolved_config.json` 以便 1:1 复现。
+
+### 1. 安装 Isaac Gym 环境（仅在需要 GPU 大规模训练时）
+
+Isaac Gym Preview 4 要求 **Linux + Python 3.8 + NVIDIA GPU**：
 
 ```bash
+conda create -n isaacgym python=3.8 -y
 conda activate isaacgym
-./manage.sh run tools/diagnostics/check_model.py --report validation/cad_model_check.json
-./manage.sh preview --length 0.10
+# 安装与你 CUDA 匹配的 PyTorch 1.13.1（示例为 cu117）
+python -m pip install torch==1.13.1+cu117 --extra-index-url https://download.pytorch.org/whl/cu117
+# 从 NVIDIA 官网下载 Isaac Gym Preview 4 SDK 后本地安装：
+python -m pip install -e /path/to/isaacgym/python
+python -m pip install -r requirements/isaacgym.txt
+python -m pip install -e . --no-deps
 ```
 
-预览默认固定机身观察机构，不加载策略。`--free-base` 取消固定；这时没有已训练的平衡策略。可用 `--headless --sim-device cuda:0 --num-envs 16 --steps 300` 做有限 GPU 模型检查。
-
-之后如需重新训练，可使用原注册任务框架，例如仅使用实机可获取状态的站立/速度课程：
+### 2. 训练、跨后端迁移与严格验收
 
 ```bash
-./manage.sh train --task wheelleg_sensor_tracking --num_envs 128 --headless
+# 在 isaacgym 环境中：GPU 512 环境并行训练
+conda activate isaacgym
+./manage.sh check-backend --backend isaacgym --device cuda:0 --report logs/check_gym.json
+./manage.sh train --backend isaacgym --num-envs 512 --iterations 200 --rollout-steps 256
+
+# 切换到 wheelleg_mujoco 环境：零修改加载同一检查点做 MuJoCo 验收或继续微调
+conda activate wheelleg_mujoco
+./manage.sh check-backend --backend mujoco --report logs/check_mujoco.json
+./manage.sh eval --backend mujoco \
+  --checkpoint <checkpoint.pt> \
+  --heights 0.08 0.09 0.10 --seeds 17 42 --seconds 80 --num-envs 4 \
+  --report logs/acceptance_mujoco.json
+
+# 如需在 MuJoCo 中继续微调（跨后端自动保留 Actor 并重建 Critic/优化器）：
+./manage.sh train --backend mujoco --checkpoint <checkpoint.pt> --num-envs 8 --iterations 100
 ```
 
-训练默认 `cuda:0`；`--max_iterations 3` 用于有限接口检查。训练完成后，使用 `./manage.sh play --task wheelleg_sensor_tracking --checkpoint <新权重路径>` 播放。`./manage.sh stand --checkpoint <新模型198维站立权重>` 保留键盘驾驶和跳跃控制入口；不能把132维传感器策略传给198维演示控制器。
+> 也可以不切换 shell 环境，直接用 `PYTHON_BIN=/path/to/env/bin/python ./manage.sh ...` 指定解释器。
 
-`wheelleg_flat`、`wheelleg_stand`、`wheelleg_stairs`、`wheelleg_sensor` 及 `wheelleg_sensor_tracking` 均使用同一份新 CAD 资产。任务接口见[任务入口](docs/LEGGED_GYM.md)，传感器定义见[STM32传感器训练](docs/STM32_SENSORS.md)。
+---
 
-闭环数值参数已按轻量模型对照修正为 K=50000 N/m、D=2 N·s/m；旧检查点中的 D=25 会被恢复，不应当作新物理配置的验证结果。详见[闭环数值诊断](docs/STM32_SENSORS.md#2026-11-26先修正闭环数值模型再训练)。
+## 自定义机器人与可插拔控制器
 
-新后置电池模型已有原地站立验收版本：32 环境短训练、两组随机种子共 8 个机器人各连续 60 秒零倒地，前后/横向位移峰值约 8.3/2.3 mm。它使用反馈初始化加 RL 微调，仅验证 8 cm 静止站立，查看[权重与播放命令](docs/STM32_SENSORS.md)。
+机器人几何/关节定义与控制器执行链已完全从仿真后端解耦，支持在 **Isaac Gym 和 MuJoCo 两个后端**无缝替换：
 
-当前输出力矩限幅：**每轮 ±0.1 N·m；每髋峰值 ±0.68 N·m、连续 ±0.32 N·m**。髋关节按每回合累计超连续值 2 秒后降额，详见[资产与电机参数](assets/wheelleg/README.md#电机输出力矩)。新 CAD 质量尚需实测校准。
-
-键盘前后/转向训练使用独立任务 `wheelleg_sensor_drive`，配置、启动与验收见[键盘运动训练](docs/KEYBOARD_DRIVE.md)。
-
-## 代码从哪里读
-
-Python 源码统一放在 `legged_gym/`：`envs/wheelleg/` 负责当前机器人，`learning/` 负责共用训练，`utils/` 负责注册与配置。建议按以下顺序阅读：
-
-1. [代码导读](docs/CODE_GUIDE.md)：先看完整调用顺序，再读实现。
-2. [config/base.py](legged_gym/envs/wheelleg/config/base.py) 与 [model/geometry.py](legged_gym/envs/wheelleg/model/geometry.py)：配置和当前模型尺寸。
-3. [robot.py](legged_gym/envs/wheelleg/robot.py) 的 `step()`：按控制、物理、观测/奖励、重置四段理解运行。
-4. 按需进入 `control/`、传感器任务和 `learning/`，不必从历史工具开始。
-
-完整阅读路线与动作/观测单位见[代码导读](docs/CODE_GUIDE.md)，目录职责见[项目结构](docs/PROJECT_LAYOUT.md)，添加任务、奖励或机器人见[扩展指南](docs/EXTENDING.md)。现有启动命令保留；Python 导入改用统一的 `legged_gym` 路径。
-
-## 当前能力边界
-
-新 CAD 模型已有平地站立和有限条件下的键盘驾驶验证，跳跃、阶梯尚未通过新模型验收。当前伸缩腿与提速档位见[键盘说明](docs/KEYBOARD_DRIVE.md#伸缩腿与提速试用档)。闭环仍采用弹簧阻尼近似；CAD 质量和惯量需实机标定。旧模型权重、转换工具和重复训练流程已移除，历史内容可以通过 Git 追溯。
-
-## 检查与资料
+- **替换五连杆轮腿机器人（`RobotSpec`）**：
+  每台机器人的资产路径、关节名、传感器与电机参数自包含在 `configs/<robot>/`（默认见 [configs/wheelleg/](configs/wheelleg/robot.json) 与 [src/wheelleg/core/model/robot_spec.py](src/wheelleg/core/model/robot_spec.py)）。复制目录新建 `configs/<my_robot>/` 后，传入 `--robot <my_robot>` 即可切换。
+- **替换控制器/执行链（`ExecutionChain` 注册表）**：
+  - `--controller rainforce`（默认）：模拟 500 Hz 控制 / 1 kHz 反馈、启动斜坡、电流限幅与保护逻辑（[configs/wheelleg/rainforce.json](configs/wheelleg/rainforce.json)）。
+  - `--controller direct_pd`：简洁通用的髋 PD + 支撑前馈 + 轮速控制执行链（[configs/wheelleg/direct_pd.json](configs/wheelleg/direct_pd.json)）。
+  - 自定义控制器：继承 [ExecutionChain](src/wheelleg/core/control/base_execution.py) 并调用 `register_execution("my_ctrl", MyExecution)`。
 
 ```bash
-# 固定机身、零动作检查机构
-./manage.sh preview --headless --steps 500
-# 静态资产检查，不启动策略训练
-./manage.sh check
+# 按声明式实验配方启动训练（自动落盘 resolved_config.json）
+./manage.sh train --backend mujoco --experiment balance_direct_pd --num-envs 8
+./manage.sh train --backend isaacgym --experiment balance_rainforce \
+  --override env.control.leg_kd=0.04 --override train.algorithm.learning_rate=0.0001
 ```
 
-工具及其适用范围见[工具索引](tools/README.md)。旧精选权重及 tests/ 已按要求移除，历史内容可从 Git 历史追溯；其余本机 `logs/`、`validation/` 产物被忽略，历史文档中的部分路径可能不随克隆提供。历史状态文件中的 PID、`completed` 和训练轮数都应结合对应权重与评估报告理解。
+---
+
+## 模型参数与电机约束
+
+当前机器人模型位于 [assets/wheelleg/](assets/wheelleg/README.md)（闭环参数见 `assets/wheelleg/loop_constraints.json`）：
+
+| 参数 | 数值 |
+| --- | --- |
+| 上连杆 / 下连杆 | 50 mm / 105 mm |
+| 轮半径 / 轮距 | 32.5 mm / 218.7 mm |
+| 有效腿长范围 | 8–13 cm（站立平衡默认 8–10 cm） |
+| URDF 总质量 | ~1.454 kg |
+| 髋关节力矩限制 | 峰值 ±0.68 N·m（累计超连续值 2 s 后降额至 ±0.32 N·m）；电流控制器默认 ±2.30 A |
+| 轮电机力矩限制 | 每轮 ±0.10 N·m |
+
+> 注意：Isaac Gym 使用弹簧-阻尼闭环近似（`K=50000 N/m, D=2 N·s/m`），MuJoCo 使用原生双点等式闭环约束；跨后端轨迹存在求解器差异，请始终在目标后端独立运行验收。
+
+---
+
+## 策略导出与测试
+
+```bash
+# 静态 CAD 资产与闭环位姿检查（无需模拟器）
+./manage.sh check-model
+
+# 运行单元测试与架构边界检查
+./manage.sh test
+
+# 导出 TorchScript / ONNX 或无堆分配 float32 C 代码
+./manage.sh export-policy --checkpoint <checkpoint.pt> --output exports/my_policy --require-onnx
+./manage.sh export-c --checkpoint <checkpoint.pt> --output exports/my_policy_c
+```
+
+更多文档：
+- [架构与模块边界](docs/ARCHITECTURE.md) · [命令速查](docs/USAGE.md)
+- [扩展新机器人与控制器](docs/EXTENDING.md) · [配置与实验配方](configs/README.md) · [STM32 轻量化策略说明](docs/STM32_SMALL_POLICY.md)
+
+---
+
+## License & Acknowledgements
+
+本项目原创代码采用 [MIT License](LICENSE) 开源；引用的第三方组件（`rsl_rl`、`legged_gym` / `Wheel-Legged-Gym`、`Isaac Lab` 等）遵循各自上游协议，详见 [NOTICE.md](NOTICE.md)。

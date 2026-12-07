@@ -1,0 +1,7 @@
+# Python 3.8 environment for NVIDIA Isaac Gym Preview 4.
+# Prerequisite:
+#   1. Install PyTorch 1.13.1 (e.g. cu117) for Python 3.8.
+#   2. Download NVIDIA Isaac Gym Preview 4 SDK and install it with:
+#        python -m pip install -e /path/to/isaacgym/python
+numpy>=1.19.5,<1.24
+tensorboard>=2.8,<2.15

@@ -1,8 +1,15 @@
-# Generated files and private local configuration
+# Python & local caches
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
 .venv/
+
+# Local secrets & editor settings
 .env
 .env.*
 !.env.example
@@ -10,66 +17,18 @@ __pycache__/
 *.key
 *.log
 *.tmp
-core
-core.*
+/core
+/core.*
 .DS_Store
 .vscode/
 .idea/
-# Large historical experiments are local only
+
+# Local training runs, validation dumps, and generated MuJoCo XMLs (contain local mesh paths)
 /logs/*
 /validation/*
-!/logs/drive_stability_20261022/
-/logs/drive_stability_20261022/*
-!/logs/stability_optimization_20261021_215150/
-/logs/stability_optimization_20261021_215150/*
-!/logs/stair_training_20261022_103417/
-/logs/stair_training_20261022_103417/*
-!/logs/standing_support_20261022_093823/
-/logs/standing_support_20261022_093823/*
-!/logs/stair_training_20261022_103417/evaluation/
-/logs/stair_training_20261022_103417/evaluation/*
-!/logs/stair_training_20261022_103417/input/
-/logs/stair_training_20261022_103417/input/*
-!/logs/standing_support_20261022_093823/input/
-/logs/standing_support_20261022_093823/input/*
-!/logs/standing_support_20261022_093823/input/standing_hold.pt
-!/logs/stair_training_20261022_103417/evaluation/verified_level0.pt
-!/logs/stair_training_20261022_103417/input/stage4_start.pt
-!/logs/stair_training_20261022_103417/input/stage4_preparation.json
-!/logs/stair_training_20261022_103417/evaluation/verified_level0_wheel_reference.json
-!/logs/drive_stability_20261022/heading_gain_comparison_seq28.json
-!/logs/stability_optimization_20261021_215150/reviewed_comparison.md
-!/validation/standing_work.json
-!/validation/stairs_work.json
-!/validation/drive_stability_work.json
-!/validation/viewer_height_spin_work.json
-!/validation/pitch_drive_scale_125_final60_heading6_20261022_summary.json
-!/validation/lateral_drift_work.json
-!/validation/wheel_lift_work.json
-!/validation/legged_framework_work.json
-!/validation/readability_cleanup_work.json
-!/validation/jump_work.json
-*.egg-info/
-build/
-dist/
-
-!/validation/moving_jump_work.json
-!/validation/manual_jump_work.json
-!/validation/fast_landing_work.json
-!/validation/tall_stance_work.json
-
-!/validation/stm32_sensor_work.json
-
-!/validation/sensor_balance_work.json
-
-!/validation/sensor_tracking_work.json
-
-!/validation/sensor_tracking_v2_work.json
-
-# Regenerated MuJoCo assets contain absolute local mesh paths.
 /assets/wheelleg/mujoco/
 
-# Publish selected policies; keep experimental export candidates local.
+# Publish selected demo bundle; keep experimental local exports ignored
 /exports/*
 !/exports/h723_small/
 !/exports/h723_small_fp32.zip

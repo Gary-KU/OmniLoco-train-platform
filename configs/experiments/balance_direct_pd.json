@@ -1,0 +1,5 @@
+{
+  "name": "balance_direct_pd",
+  "description": "General-purpose dual-backend standing balance using clean DirectPDExecution.",
+  "controller": "direct_pd"
+}

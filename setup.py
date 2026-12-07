@@ -1,11 +1,12 @@
-"""Optional editable install; existing ./manage.sh entrypoints need no pip changes."""
+"""Editable package install supporting both Isaac Gym (3.8) and MuJoCo (3.10+)."""
 
 from setuptools import find_packages, setup
 
 setup(
-    name="wheelleg-isaacgym",
-    version="0.2.0",
-    python_requires=">=3.8,<3.9",
-    packages=find_packages(include=["legged_gym*"]),
-    description="Five-bar wheelleg tasks for Isaac Gym / legged_gym",
+    name="wheelleg-rl",
+    version="0.4.0",
+    python_requires=">=3.8",
+    package_dir={"": "src"},
+    packages=find_packages(where="src", include=["wheelleg*"]),
+    description="Five-bar wheel-legged robot RL for Isaac Gym and MuJoCo",
 )

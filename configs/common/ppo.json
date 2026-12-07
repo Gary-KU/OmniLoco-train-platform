@@ -1,0 +1,27 @@
+{
+  "policy": {
+    "actor_hidden_dims": [128, 64],
+    "critic_hidden_dims": [256, 128, 64],
+    "activation": "elu",
+    "actor_output_scale": 0.01,
+    "init_noise_std": [0.15, 0.15, 0.15, 0.15, 0.2, 0.2]
+  },
+  "algorithm": {
+    "learning_rate": 0.0003,
+    "critic_learning_rate": 0.0003,
+    "max_learning_rate": 0.0003,
+    "clip_param": 0.2,
+    "num_learning_epochs": 5,
+    "num_mini_batches": 4,
+    "value_loss_coef": 0.1,
+    "entropy_coef": 0.001,
+    "gamma": 0.999,
+    "lam": 0.995,
+    "max_grad_norm": 1.0,
+    "use_clipped_value_loss": false,
+    "schedule": "adaptive",
+    "desired_kl": 0.01
+  },
+  "num_steps_per_env": 256,
+  "save_interval": 25
+}

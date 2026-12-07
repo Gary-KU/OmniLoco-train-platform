@@ -269,6 +269,6 @@
     "controller_config.json": "a3c91fd9c434f753f9ca726f638078eb433c8ecd4c035085fbf7014f5c7f3b18",
     "validation.json": "e63052a9f733c98cdc0a81692e858d8b5d52e99d1251b150f0b39b9a5f7755ef"
   },
-  "source_checkpoint": "/home/gary/wheelleg_work/WheelLeg_RL_IsaacLab-main/IsaacGym/logs/mujoco/h723_heading_fixed/model_0.pt",
+  "source_checkpoint": "exports/h723_small/checkpoint.pt",
   "bundled_checkpoint": "checkpoint.pt"
 }

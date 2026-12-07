@@ -1,0 +1,14 @@
+{
+  "name": "wheelleg_cad",
+  "asset_root": "assets/wheelleg",
+  "loop_constraints": "loop_constraints.json",
+  "model_info": "model_info.json",
+  "wheel_bodies": ["L_lun", "R_lun"],
+  "wheel_forward_signs": [-1.0, 1.0],
+  "hip_zero_offsets_rad": [2.356194490192345, 0.7853981633974483],
+  "hip_left_right_indices": {
+    "phi1": [0, 3],
+    "phi4": [1, 2]
+  },
+  "sensor_leg_angle_signs": [1.0, -1.0]
+}

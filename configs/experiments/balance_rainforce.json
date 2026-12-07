@@ -1,0 +1,5 @@
+{
+  "name": "balance_rainforce",
+  "description": "Default dual-backend standing balance using RainForce 500Hz/1kHz execution.",
+  "controller": "rainforce"
+}

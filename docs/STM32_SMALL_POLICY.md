@@ -33,42 +33,15 @@ STM32Cube.AI分析和H723板上计时尚未执行。
 并写入`validation.json`及源权重哈希。失败候选不会自动导出到这个目录。
 其中`simulation_stage_passed`仅表示仿真该台高的阶段通过，板上计时仍未完成。
 
-## 蒸馏与复现
-
-```bash
-conda activate wheelleg_mujoco
-python sim2sim/distill_policy.py \
-  --checkpoint logs/mujoco/ramp_v5/20261127_170720/model_200.pt \
-  --dataset logs/mujoco/distillation/teacher_data.pt \
-  --output logs/mujoco/distillation/student_new \
-  --hidden 128 64 --epochs 300
-```
-
-数据包括站立、前进、后退和正向 1cm 跳台。训练噪声种子42，留出数据种子123；
-闭环评估另包含17/7。输入归一化折叠进第一层，动作归一化折叠进最后一层，
-部署时无需新增预处理。左右轮动作转换为前进/转向分量分别归一化训练，再折叠回
-原左右轮输出，防止小转向信号被大前进信号掩盖。
-可用`--direct-actions`对比原始动作归一化；训练报告记录选项，后续训练使用余弦学习率衰减至1e-5。
-
-若闭环偏离教师，使用 `--dagger-checkpoint <学生权重>` 采集学生访问的状态，
-由教师提供标签，指定新 `--dataset` 路径，并用
-`--extra-dataset logs/mujoco/distillation/teacher_data.pt` 混入原始轨迹。
-缓存严格校验教师和驾驶网络哈希，不混用不同来源。
-
-```bash
-python sim2sim/watch_ramp.py --run <学生权重所在目录> \
-  --height .01 --iterations 0 --flat-regression --seeds 17 42 7 123 \
-  --output <独立验证目录>
-```
-
-目录中的 `model_0.pt` 是蒸馏后的网络。验证不改变原0.2rad/5cm门槛，也不改变电机力矩和速度限制。
-
 ## STM32Cube.AI 导出
 
 ```bash
-python tools/deployment/export_policy.py --checkpoint <已验证的学生权重> \
-  --output exports/h723_small \
-  --validation-inputs logs/mujoco/distillation/teacher_data.pt --require-onnx
+./manage.sh export-policy --checkpoint <已验证的学生权重> \
+  --output exports/h723_small --require-onnx
+
+# 可选：导出无堆分配 float32 C 参考代码（actor.c / actor.h）
+./manage.sh export-c --checkpoint <已验证的学生权重> \
+  --output exports/h723_small_c
 ```
 
 导入 `actor.onnx`，FP32，输入 `observations` 为 `[1,132]`，输出 `actions` 为 `[1,6]`。

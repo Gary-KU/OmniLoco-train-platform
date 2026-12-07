@@ -1,0 +1,10 @@
+# Python 3.10+ environment for MuJoCo simulation, evaluation, training, and ONNX export.
+# Install PyTorch for your platform (CPU or CUDA) first if you prefer a specific wheel:
+#   https://pytorch.org/get-started/locally/
+mujoco>=3.1.0
+glfw>=2.5.0
+numpy>=1.24.0
+torch>=2.1.0
+tensorboard>=2.14.0
+onnx>=1.15.0
+onnxruntime>=1.17.0
