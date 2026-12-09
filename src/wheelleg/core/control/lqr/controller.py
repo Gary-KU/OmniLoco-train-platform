@@ -49,6 +49,7 @@ class MyLegwheelLQRConfig:
     accel_m_s2: float = 0.60
     brake_accel_m_s2: float = 1.20
     brake_capture_speed_m_s: float = 0.06
+    brake_coast_timeout_s: float = 0.25
     tracking_window_m: float = 0.05
     parking_window_m: float = 0.30
     # Virtual leg height PI + support feedforward
@@ -141,6 +142,7 @@ class MyLegwheelLQRController:
         self.vel_ref = torch.zeros(count, device=device)
         self.driving = torch.zeros(count, dtype=torch.bool, device=device)
         self.braking_to_park = torch.zeros(count, dtype=torch.bool, device=device)
+        self.brake_coast_s = torch.zeros(count, device=device)
         self.is_braking = torch.zeros(count, dtype=torch.bool, device=device)
         self.support_ff = torch.zeros(count, device=device)
         self.height_vel_filt = torch.zeros(count, 2, device=device)
@@ -170,6 +172,7 @@ class MyLegwheelLQRController:
         self.vel_ref[ids] = 0.0
         self.driving[ids] = False
         self.braking_to_park[ids] = False
+        self.brake_coast_s[ids] = 0.0
         self.is_braking[ids] = False
         default_ff = (
             self.robot.default_support_force_n
@@ -249,10 +252,17 @@ class MyLegwheelLQRController:
         is_driving = new_vel_ref.abs() > 1e-4
 
         entering_brake = ~is_driving & self.driving
+        next_coast_s = torch.where(
+            is_driving | first,
+            torch.zeros_like(self.brake_coast_s),
+            torch.where(self.braking_to_park | entering_brake, self.brake_coast_s + step_dt, self.brake_coast_s),
+        )
         braking_to_park = torch.where(
             is_driving | first,
             torch.zeros_like(self.braking_to_park),
-            (self.braking_to_park | entering_brake) & (vel_x.abs() > cfg.brake_capture_speed_m_s),
+            (self.braking_to_park | entering_brake)
+            & (vel_x.abs() > cfg.brake_capture_speed_m_s)
+            & (next_coast_s < cfg.brake_coast_timeout_s),
         )
         settled_now = (self.braking_to_park | entering_brake) & ~braking_to_park & ~is_driving
 
@@ -276,6 +286,7 @@ class MyLegwheelLQRController:
         self.pos_origin = torch.where(due, new_origin, self.pos_origin)
         self.driving = torch.where(due, is_driving, self.driving)
         self.braking_to_park = torch.where(due, braking_to_park, self.braking_to_park)
+        self.brake_coast_s = torch.where(due, next_coast_s, self.brake_coast_s)
         # Active braking: slewing speed down or coasting to park while still moving fast
         active_brake = (braking & (vel_x.abs() > cfg.brake_capture_speed_m_s)) | braking_to_park
         self.is_braking = torch.where(due, active_brake, self.is_braking)
