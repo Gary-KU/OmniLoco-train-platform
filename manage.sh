@@ -18,7 +18,8 @@ Dual-Backend Workflows (position_velocity_v1):
   check-backend     Verify timing, actuator caps, and reset isolation (--backend isaacgym|mujoco)
 
 MuJoCo Interactive & Audit (Python 3.10+, wheelleg_mujoco env):
-  demo              Launch MuJoCo keyboard viewer with bundled H723 policy
+  demo              Launch MuJoCo keyboard viewer with bundled RL H723 policy
+  sim               Run non-RL classical controllers (default: --backend mujoco --controller lqr)
   mujoco-check      Run URDF->MJCF physical parity audit
   mujoco-eval       Deterministic multi-seed MuJoCo playback
 
@@ -33,6 +34,8 @@ General:
 
 Examples:
   ./manage.sh demo --terrain flat --seconds 300
+  ./manage.sh sim --controller lqr --viewer --terrain flat --seconds 300
+  ./manage.sh sim --backend isaacgym --controller lqr --num-envs 16 --seconds 10
   ./manage.sh train --backend isaacgym --num-envs 512 --iterations 200
   ./manage.sh train --backend mujoco --experiment balance_direct_pd --num-envs 8
   ./manage.sh eval --backend mujoco --checkpoint <path> --heights 0.09 --seeds 42 --report logs/eval.json
@@ -147,6 +150,16 @@ case "$command" in
   demo)
     has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
     run_python -m wheelleg.backends.mujoco.viewer --viewer "$@"
+    ;;
+  sim)
+    if ! has_help_flag "$@"; then
+      if backend="$(extract_backend "$@")"; then
+        check_backend_env "$@"
+      else
+        check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
+      fi
+    fi
+    run_python -m wheelleg.workflows.simulate "$@"
     ;;
   mujoco-check)
     has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"

@@ -23,6 +23,7 @@ src/wheelleg/
 │   ├── control/
 │   │   ├── base_execution.py    ExecutionChain 基类、DirectPDExecution、注册表
 │   │   ├── execution.py         RainForceExecution（500 Hz / 1 kHz 执行链）
+│   │   ├── lqr/                 非 RL MyLegwheel LQR + VMC 子包（gains / vmc / dob / controller / execution）
 │   │   ├── rainforce.py         RainForceConfig、电流限幅与动作契约校验
 │   │   ├── leg_control.py       髋 PD 与径向支撑前馈
 │   │   ├── wheel_control.py     轮速/力矩与航向控制
@@ -65,6 +66,7 @@ src/wheelleg/
 ├── workflows/                   【应用工作流层】双后端统一 CLI
 │   ├── train.py                 共享平衡训练（自动保存 resolved_config.json）
 │   ├── evaluate.py              严格连续站立验收
+│   ├── simulate.py              非 RL 经典控制器通用仿真（MuJoCo 键盘可视化 / 双后端无头评估）
 │   ├── check_backend.py         双后端时序/限幅/隔离契约检查
 │   └── check_current_loop.py    一阶电流环与 CAN 执行顺序校验
 └── deployment/                  【部署与静态检查层】

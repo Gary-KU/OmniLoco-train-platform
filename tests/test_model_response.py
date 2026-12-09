@@ -7,6 +7,66 @@ from wheelleg.core.rewards.model_response import (motor_model_for_trial, apply_t
 
 
 class ModelResponseTest(unittest.TestCase):
+    def test_low_speed_reward_prefers_tracking_over_overshoot_and_stopping(self):
+        import torch
+        from wheelleg.core.rewards.standing import low_speed_tracking_reward
+
+        for direction in (1, -1):
+            speed = direction * torch.tensor([0.10, 0.20, 0.00])
+            command = torch.full_like(speed, direction * 0.10)
+            linear = torch.stack((speed, torch.zeros_like(speed)), dim=1)
+            reward = low_speed_tracking_reward(
+                torch.zeros(3, 2), linear, torch.zeros(3, 3), torch.zeros(3, 2),
+                torch.zeros(3), torch.zeros(3, dtype=torch.bool), command,
+            )
+            self.assertGreater(reward[0].item(), reward[1].item())
+            self.assertGreater(reward[0].item(), reward[2].item())
+
+    def test_parked_wheel_target_is_soft_and_only_after_startup(self):
+        import torch
+        from wheelleg.core.rewards.startup import StationaryWheelSpeedCost
+
+        class Env:
+            num_envs = 3
+            device = 'cpu'
+
+            def step(self, actions):
+                speeds = torch.zeros(3, 6)
+                speeds[:, 4] = torch.tensor([3., 3., 1.])
+                return None, None, torch.ones(3), torch.zeros(3, dtype=torch.bool), {
+                    'balance': {'speed_peak': speeds},
+                    'rainforce': {'elapsed_s': torch.tensor([5., 8., 8.])},
+                }
+
+        _, _, reward, done, _ = StationaryWheelSpeedCost(
+            Env(), parked_target=2., startup_cost=False).step(None)
+        self.assertEqual(reward[0].item(), 1.)
+        self.assertLess(reward[1].item(), reward[2].item())
+        self.assertLess(reward[2].item(), 1.)
+        self.assertFalse(done.any())
+
+    def test_synchronous_can_keeps_period_and_delays_all_six(self):
+        from wheelleg.config import standing_config
+        from wheelleg.core.control.base_execution import make_execution
+        import torch
+        cfg = standing_config(.09)
+        cfg['simulation_can_sync_delay_s'] = .0005
+        execution = make_execution(cfg, 1, .0005)
+        execution.pending_iq[:] = 1.
+        execution.apply_substep()
+        self.assertTrue(torch.equal(execution.wire_iq, torch.zeros(1, 6)))
+        execution.apply_substep()
+        self.assertTrue(torch.equal(execution.wire_iq, torch.ones(1, 6)))
+        execution.pending_iq[:] = .5
+        for _ in range(3):
+            execution.apply_substep()
+        self.assertTrue(torch.equal(execution.wire_iq, torch.ones(1, 6)))
+        execution.apply_substep()
+        self.assertTrue(torch.equal(execution.wire_iq, torch.full((1, 6), .5)))
+        cfg['simulation_can_sync_delay_s'] = .002
+        with self.assertRaises(ValueError):
+            make_execution(cfg, 1, .0005)
+
     def test_preserve_saved_channels_when_overriding_one(self):
         source = {'hip_tau_s': .003, 'wheel_tau_s': .002}
         override = motor_model_for_trial(source, .001669)

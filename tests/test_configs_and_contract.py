@@ -16,6 +16,7 @@ class ConfigContractTest(unittest.TestCase):
             "wheelleg/env.json",
             "wheelleg/rainforce.json",
             "wheelleg/direct_pd.json",
+            "wheelleg/lqr.json",
             "common/ppo.json",
             "common/acceptance.json",
         ):

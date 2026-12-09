@@ -1,5 +1,6 @@
 """Continuous stationary acceptance on either backend; resets never add time."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import math
@@ -21,9 +22,16 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
              hip_handover_s=None, stationary_pitch_ramp_s=None, stationary_pitch_lead_s=None,
              hip_current_tau_s=None, wheel_current_tau_s=None, leg_kd=None,
              leg_differential_kd=None, hip_damping_filter_s=None, disable_wheel_speed_stop=False,
-             acceptance_config=None):
-    if seconds<=0 or not 0<=settle_seconds<seconds or num_envs<1 or not .08<=height<=.10:
+             acceptance_config=None, ideal_can=False, can_sync_delay_s=None, policy_period_ms=None,
+             viewer=False):
+    if not math.isfinite(seconds) or seconds<=0 or not 0<=settle_seconds<seconds or num_envs<1 or not .08<=height<=.10:
         raise ValueError('Require positive duration/count,8–10cm height and0<=settle<duration')
+    if viewer and backend!='mujoco':
+        raise ValueError('The interactive viewer requires the MuJoCo backend')
+    if can_sync_delay_s is not None and (ideal_can or not math.isfinite(can_sync_delay_s) or can_sync_delay_s<0):
+        raise ValueError('Synchronized CAN delay must be finite, nonnegative and independent of --ideal-can')
+    if policy_period_ms is not None and (not math.isfinite(policy_period_ms) or policy_period_ms <= 0):
+        raise ValueError('Policy period must be positive and finite')
     if not math.isfinite(heading_kp) or heading_kp < 0:
         raise ValueError('Heading gain must be finite and nonnegative')
     if not math.isfinite(heading_trim_cap_nm) or not 0 < heading_trim_cap_nm <= .012:
@@ -51,10 +59,10 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
     import torch
     from copy import deepcopy
     from wheelleg.backends import make_environment
-    from wheelleg.learning.policy import make_policy
+    from wheelleg.learning.policy import make_policy, PolicyInferenceClock
     from wheelleg.core.control.rainforce import validate_checkpoint_action_contract
     from wheelleg.core.model.geometry import asset_fingerprint
-    from wheelleg.learning.checkpoints import validate_model_fingerprint
+    from wheelleg.learning.checkpoints import validate_model_fingerprint, runtime_profile_digest
     state=torch.load(checkpoint,map_location=device,weights_only=False)
     config=deepcopy(state['legged_gym_env_config'])
     validate_model_fingerprint(state,asset_fingerprint(config.get('robot')))
@@ -102,6 +110,29 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
     if match_startup_height and has_rainforce:
         config['rainforce']['hip_target_length_m']=height
     env=make_environment(backend,config,num_envs,seed,device,seconds+2)
+    friction_samples=env.sampled_friction() if config.get('friction_randomization') else None
+    try:
+        clock=PolicyInferenceClock(env.dt,policy_period_ms)
+    except ValueError:
+        env.close()
+        raise
+    if clock.period_s!=env.dt:
+        config['simulation_policy_period_s']=clock.period_s
+    if ideal_can or can_sync_delay_s is not None:
+        from wheelleg.core.control.execution import RainForceExecution
+        if not isinstance(env.execution, RainForceExecution):
+            raise ValueError('Synchronized CAN comparison requires RainForce execution')
+        # Only remove command delivery offsets; keep the 500 Hz command
+        # rate, 1 kHz feedback sampling, slew, guards and sensor model.
+        delay = 0.0 if ideal_can else can_sync_delay_s
+        dt=env.execution.physics_dt
+        if delay>=env.execution.contract.config.dt or not math.isclose(delay/dt,round(delay/dt),abs_tol=1e-8):
+            raise ValueError('Synchronized CAN delay must be on a physics tick and below the command period')
+        env.execution.can_groups = ((delay, tuple(range(6))),)
+        if ideal_can:
+            config['simulation_ideal_can'] = True
+        else:
+            config['simulation_can_sync_delay_s'] = delay
     if prearm_gyro_seconds:
         # Model an independent supported, motionless IMU capture before free
         # standing. The estimator receives samples, not the simulator's bias.
@@ -112,6 +143,10 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
     policy.load_state_dict(state['model_state_dict']);policy.eval()
     dev=env.device
     peak=torch.zeros(num_envs,6,device=dev)
+    startup_wheel_peak=peak[:,4:].clone()
+    parked_wheel_peak=peak[:,4:].clone()
+    parked_wheel_square=peak[:,4:].clone()
+    parked_wheel_over_2=torch.zeros(num_envs,device=dev)
     first_legacy_wheel_speed_exceeded=torch.full((num_envs,),-1.,device=dev)
     torque_peak=peak.clone()
     iq_peak=torch.zeros(num_envs,3,4,device=dev)
@@ -134,10 +169,33 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
     terminal=None
     trace=[]
     forward_trace=[]
-    started=time.monotonic()
-    with torch.inference_mode():
-        for step in range(round(seconds/env.dt)):
-            _,_,_,done,info=env.step(policy.act_inference(env.get_observations()[0]))
+    total_steps=round(seconds/env.dt)
+    if total_steps<1:
+        env.close()
+        raise ValueError('Duration must include at least one control tick')
+    viewer_context=nullcontext()
+    if viewer:
+        import mujoco.viewer
+        viewer_context=mujoco.viewer.launch_passive(env.model,env.data[0],
+                                                   show_left_ui=False,show_right_ui=False)
+    viewer_closed=False
+    elapsed=0.
+    r={}
+    frame_stride=max(1,round(1/(30*env.dt)))
+    with viewer_context as window, torch.inference_mode():
+        if window is not None:
+            with window.lock():
+                window.cam.lookat[:]=env.data[0].xpos[env.base]
+                window.cam.distance=.65
+                window.cam.azimuth=135
+                window.cam.elevation=-20
+            window.sync()
+        started=time.monotonic()
+        for step in range(total_steps):
+            if window is not None and not window.is_running():
+                viewer_closed=True
+                break
+            _,_,_,done,info=clock.step(env,policy)
             d=info['balance'];r=info['rainforce']
             if startup_ref is None:
                 startup_ref=d['position'].clone()
@@ -159,6 +217,13 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
             first_clip=torch.where(clipped&(first_clip<0),torch.full_like(first_clip,step*env.dt),first_clip)
             guard=guard or bool((r['guard_mask']!=0).any())
             elapsed=(step+1)*env.dt
+            wheel_peak_step=d['speed_peak'][:,4:].abs()
+            if elapsed<settle_seconds:
+                startup_wheel_peak=torch.maximum(startup_wheel_peak,wheel_peak_step)
+            else:
+                parked_wheel_peak=torch.maximum(parked_wheel_peak,wheel_peak_step)
+                parked_wheel_square+=wheel_peak_step.square()
+                parked_wheel_over_2+=(wheel_peak_step.amax(-1)>2.).float()
             above_legacy_speed=d['speed_peak'][:,4:].amax(-1)>=10.
             first_legacy_wheel_speed_exceeded=torch.where(
                 above_legacy_speed & (first_legacy_wheel_speed_exceeded<0),
@@ -193,6 +258,9 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
                 sums[:,2]+=d['angular'][:,2].square()
                 sums[:,3]+=(d['legs']-height).square().mean(-1)
                 samples+=1
+            if window is not None and ((step+1)%frame_stride==0 or step+1==total_steps or bool(done.any())):
+                window.sync()
+                time.sleep(max(0.,elapsed-(time.monotonic()-started)))
             if bool(done.any()):
                 failure=True
                 terminal=dict(environments=done.nonzero().flatten().tolist(),
@@ -225,12 +293,16 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
     hip_overload_ms=r.get('hip_overload_ms',torch.zeros(num_envs,4,device=dev))
     rows=[]
     for i in range(num_envs):
-        rows.append(dict(environment=i,passed=bool(per_env[i]) and window>=min_scored_s and not failure and not guard,
+        rows.append(dict(environment=i,passed=bool(per_env[i]) and window>=min_scored_s and not failure and not guard and not viewer_closed,
             continuous_scored_seconds=window,drift_xy_peak_m=drift[i].tolist(),pitch_roll_peak_rad=tilt[i].tolist(),
             max_forward_displacement_from_startup_m=float(startup_x_peak[i]),
             forward_velocity_at_scoring_start_m_s=float(gate_vx[i]) if gate_vx is not None else None,
             heading_peak_rad=float(yaw_peak[i]),loop_error_peak_m=float(closure[i]),
             vx_vy_yaw_leg_rms=rms[i].tolist(),joint_speed_peak_rad_s=peak[i].tolist(),
+            startup_wheel_speed_peak_rad_s=startup_wheel_peak[i].tolist(),
+            parked_wheel_speed_peak_rad_s=parked_wheel_peak[i].tolist() if samples else None,
+            parked_wheel_interval_peak_rms_rad_s=(parked_wheel_square[i]/max(samples,1)).sqrt().tolist() if samples else None,
+            parked_wheel_over_2_rad_s_fraction=float(parked_wheel_over_2[i]/samples) if samples else None,
             exceeded_original_wheel_speed_threshold=bool(first_legacy_wheel_speed_exceeded[i]>=0),
             first_original_wheel_speed_exceeded_s=(float(first_legacy_wheel_speed_exceeded[i])
                 if first_legacy_wheel_speed_exceeded[i]>=0 else None),
@@ -243,11 +315,16 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
             rows[-1]['passed_forward_drift_goal']=(rows[-1]['passed'] and
                                                    rows[-1]['drift_xy_peak_m'][0]<=forward_drift_goal_m)
     result=dict(backend=backend,checkpoint=str(checkpoint),checkpoint_sha256=hashlib.sha256(Path(checkpoint).read_bytes()).hexdigest(),
+        runtime_profile_sha256=runtime_profile_digest(config,state['asset_fingerprint']),
         height_m=height,seed=seed,requested_seconds=seconds,elapsed_seconds=elapsed,settle_seconds=settle_seconds,
         failure=failure,guard=guard,terminal=terminal,passed=all(r['passed'] for r in rows),environments=rows,
         wall_seconds=time.monotonic()-started,physical_limits_relaxed=not wheel_speed_stop_enabled,
         wheel_guard_rad_s=wheel_guard_rad_s,wheel_speed_stop_enabled=wheel_speed_stop_enabled,
-        hardware_verified=False,
+        control_period_s=env.dt,policy_period_s=clock.period_s,policy_inference_calls=clock.inference_calls,
+        max_policy_latch_delay_s=clock.max_latch_delay_s,
+        hardware_verified=False, ideal_can_simulation_only=ideal_can,
+        simulation_can_sync_delay_s=can_sync_delay_s,
+        saved_simulation_can_sync_delay_s=state['legged_gym_env_config'].get('simulation_can_sync_delay_s'),
         stationary_heading_kp_nm_rad=config['control'].get('stationary_heading_kp_nm_rad',0.),
         stationary_heading_trim_cap_nm=config['control'].get('stationary_heading_trim_cap_nm',.003),
         simulated_prearm_gyro_seconds=prearm_gyro_seconds,
@@ -278,6 +355,11 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
             'src/wheelleg/core/rewards/model_response.py']},
         limitations=['Simulation only; current-loop time constants are assumptions pending high-frequency calibration.',
                     'Isaac Gym uses compliant loop closure; MuJoCo uses native constraint equations.'])
+    if viewer:
+        result['viewer_closed_early']=viewer_closed
+    if friction_samples is not None:
+        result['friction_randomization']=config['friction_randomization']
+        result['friction_samples']=friction_samples
     if prearm_gyro_seconds:
         result['limitations'].append('Assumes separate supported, motionless IMU pre-arm capture with the same bias as the trial; no fixture during the scored run.')
     if not wheel_speed_stop_enabled:
@@ -302,6 +384,7 @@ def main():
     p.add_argument('--heights',type=float,nargs='+',default=[.09])
     p.add_argument('--seeds',type=int,nargs='+',default=[17,42])
     p.add_argument('--num-envs',type=int,default=4)
+    p.add_argument('--viewer',action='store_true',help='Show the first environment in a MuJoCo window')
     p.add_argument('--settle-seconds',type=float,default=7.)
     p.add_argument('--heading-kp',type=float,default=0.,help='Experimental parked heading trim; Nm per radian')
     p.add_argument('--heading-trim-cap',type=float,default=.003,help='Limit experimental trim (Nm); within existing differential cap')
@@ -323,6 +406,12 @@ def main():
                    help='Trial-only first-order Iq tracking time constant in seconds; 0 is ideal')
     p.add_argument('--wheel-current-tau-s',type=float,
                    help='Trial-only first-order Iq tracking time constant in seconds; 0 is ideal')
+    p.add_argument('--ideal-can',action='store_true',
+                   help='Simulation-only: remove CAN command delivery offsets, retain sampling rates and guards')
+    p.add_argument('--can-sync-delay-s',type=float,
+                   help='Simulation-only: all six commands become active together after this sub-period delay')
+    p.add_argument('--policy-period-ms',type=float,
+                   help='Simulation-only: independent Actor period in ms; latch actions on control ticks')
     p.add_argument('--leg-kd',type=float,help='Simulation-only hip PD damping override')
     p.add_argument('--leg-differential-kd',type=float,help='Simulation-only differential hip damping override')
     p.add_argument('--hip-damping-filter-s',type=float,help='Simulation-only hip velocity-filter time constant')
@@ -331,6 +420,8 @@ def main():
     p.add_argument('--acceptance-config',type=Path,help='Optional acceptance threshold JSON (default: configs/common/acceptance.json)')
     p.add_argument('--report',type=Path,required=True)
     a=p.parse_args()
+    if a.viewer and (a.backend!='mujoco' or len(a.heights)!=1 or len(a.seeds)!=1):
+        p.error('--viewer requires MuJoCo, one height and one seed')
     if a.backend=='isaacgym':import isaacgym
     import torch
     torch.set_num_threads(1)
@@ -343,7 +434,8 @@ def main():
                 a.pitch_rate_kd,a.match_startup_height,a.trace_forward,a.position_kp,a.pitch_hold,a.position_to_pitch,
                 a.forward_drift_goal_m,a.hip_handover_s,a.stationary_pitch_ramp_s,a.stationary_pitch_lead_s,
                 a.hip_current_tau_s,a.wheel_current_tau_s,a.leg_kd,a.leg_differential_kd,a.hip_damping_filter_s,
-                a.disable_wheel_speed_stop,acceptance_config=a.acceptance_config)
+                a.disable_wheel_speed_stop,acceptance_config=a.acceptance_config,ideal_can=a.ideal_can,
+                can_sync_delay_s=a.can_sync_delay_s,policy_period_ms=a.policy_period_ms,viewer=a.viewer)
             results.append(r)
             a.report.parent.mkdir(parents=True,exist_ok=True)
             summary=dict(passed=all(v['passed'] for v in results),results=results)

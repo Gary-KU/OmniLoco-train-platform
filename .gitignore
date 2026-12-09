@@ -1,6 +1,7 @@
 # Python & local caches
 __pycache__/
 *.py[cod]
+*.so
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

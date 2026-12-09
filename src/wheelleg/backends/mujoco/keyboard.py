@@ -69,7 +69,7 @@ class KeyboardViewer:
         "R": glfw.KEY_R,
     }
 
-    def __init__(self, model, data):
+    def __init__(self, model, data, fps=120.0):
         if not glfw.init():
             raise RuntimeError("GLFW initialization failed; check DISPLAY")
         self.window = glfw.create_window(
@@ -86,6 +86,8 @@ class KeyboardViewer:
         glfw.swap_interval(0)
         self.model = model
         self.data = data
+        self.fps = float(fps)
+        self.frame_interval = 0.0 if self.fps <= 0.0 else 1.0 / self.fps
         self.scene = mujoco.MjvScene(model, maxgeom=10000)
         self.context = mujoco.MjrContext(model, mujoco.mjtFontScale.mjFONTSCALE_150)
         self.option = mujoco.MjvOption()
@@ -95,6 +97,7 @@ class KeyboardViewer:
         self.camera.elevation = -20
         self.last_render = 0.0
         self.last_cursor = (0.0, 0.0)
+        self._fps_ema = self.fps if self.fps > 0.0 else 120.0
         glfw.set_scroll_callback(self.window, self._scroll)
         glfw.set_cursor_pos_callback(self.window, self._mouse)
 
@@ -125,10 +128,13 @@ class KeyboardViewer:
         return not glfw.window_should_close(self.window)
 
     def sync(self, command=None):
-        if time.perf_counter() - self.last_render < 1 / 60:
-            return
-        self.last_render = time.perf_counter()
-        glfw.make_context_current(self.window)
+        now = time.perf_counter()
+        dt_frame = now - self.last_render
+        if self.frame_interval > 0.0 and dt_frame < self.frame_interval:
+            return False
+        if self.last_render > 0.0 and dt_frame > 1e-6:
+            self._fps_ema = 0.9 * self._fps_ema + 0.1 * (1.0 / dt_frame)
+        self.last_render = now
         self.camera.lookat[:] = self.data.xpos[self.model.body("base_link").id]
         mujoco.mjv_updateScene(
             self.model,
@@ -142,7 +148,7 @@ class KeyboardViewer:
         w, h = glfw.get_framebuffer_size(self.window)
         viewport = mujoco.MjrRect(0, 0, w, h)
         mujoco.mjr_render(viewport, self.scene, self.context)
-        text = "Hold arrows: drive/turn | Q/E: leg | Space: stop | R: reset"
+        text = f"Hold arrows: drive/turn | Q/E: leg | Space: stop | R: reset | {self._fps_ema:.0f} FPS"
         if command is not None:
             text += "\nvx %.2f m/s  yaw %.2f rad/s  leg %.1f cm" % (
                 command[0],
@@ -158,6 +164,7 @@ class KeyboardViewer:
             self.context,
         )
         glfw.swap_buffers(self.window)
+        return True
 
     def close(self):
         self.context.free()

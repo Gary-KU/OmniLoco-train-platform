@@ -8,7 +8,8 @@ configs/
 │   ├── robot.json                   资产路径、关节顺序与运动学零偏（RobotSpec）
 │   ├── env.json                     站立环境、传感器噪声/延迟与外环控制参数
 │   ├── rainforce.json               该机器人的 500 Hz / 1 kHz 固件执行链（含电机 Kt/电流限幅）
-│   └── direct_pd.json               该机器人的通用 DirectPD 执行链
+│   ├── direct_pd.json               该机器人的通用 DirectPD 执行链
+│   └── lqr.json                     该机器人的非 RL MyLegwheel 六状态 LQR + VMC 经典控制器
 ├── common/                          跨机器人通用的训练与验收默认配置
 │   ├── ppo.json                     PPO 网络结构与优化器超参数
 │   └── acceptance.json              严格站立验收门槛

@@ -44,6 +44,11 @@ STM32Cube.AI分析和H723板上计时尚未执行。
   --output exports/h723_small_c
 ```
 
+新训练的 `position_velocity_v1` 候选可增加 `--validation-report <报告1.json> <报告2.json>`。
+导出器核对检查点 SHA-256 和实际执行配置指纹，要求至少两个不同种子、每组至少四环境、
+80 秒连续仿真及原站立验收阈值全部通过。未提供报告的格式转换不会标记为通过仿真验收；
+无轮速保护与未实现的启动辅助配置仍不能导出用于部署。此验收标记不代表实机已验证。
+
 导入 `actor.onnx`，FP32，输入 `observations` 为 `[1,132]`，输出 `actions` 为 `[1,6]`。
 不导入包含 Critic 的训练检查点。ONNX为opset11，仅使用Gemm/Elu；
 导出会检查模型，并通过ONNX Runtime核对实际传感器历史上的PyTorch输出。

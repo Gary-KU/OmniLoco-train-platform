@@ -6,8 +6,10 @@ import torch
 class StationaryWheelSpeedCost:
     """A soft cost, not a wheel-speed stop or a new motor limit."""
 
-    def __init__(self, env):
+    def __init__(self, env, parked_target=None, startup_cost=True):
         self.env = env
+        self.parked_target = parked_target
+        self.startup_cost = startup_cost
         self.returns = torch.zeros(env.num_envs, device=env.device)
 
     def __getattr__(self, name):
@@ -20,7 +22,17 @@ class StationaryWheelSpeedCost:
     def step(self, actions):
         obs, privileged, reward, done, info = self.env.step(actions)
         speed = info["balance"]["speed_peak"][:, 4:].abs().amax(-1)
-        cost = 0.04 * ((speed - 6.0).clamp_min(0.0) / 4.0).square().clamp(max=10.0)
+        cost = torch.zeros_like(speed)
+        if self.startup_cost:
+            cost += 0.04 * ((speed - 6.0).clamp_min(0.0) / 4.0).square().clamp(max=10.0)
+        if self.parked_target is not None:
+            target = self.parked_target
+            parked = info['rainforce']['elapsed_s'] >= 7.0
+            if "parked_command" in info:
+                parked = parked & info["parked_command"]
+            excess = ((speed - target).clamp_min(0.0) / target).square().clamp(max=10.)
+            modest_speed_cost = (speed / target).square().clamp(max=10.)
+            cost += parked * (0.04 * excess + 0.005 * modest_speed_cost)
         reward = reward - cost
         self.returns += reward
         if bool(done.any()):

@@ -61,6 +61,40 @@ def main():
     checks["right_enqueue_3ms"] = history[5]["wire"][2] == 0 and history[6]["wire"][2] == 1
     checks["actual_distinct_from_wire"] = 0 < history[4]["actual"][0] < 1
 
+    immediate = RainForceExecution(1, 0.0005, cfg,
+                                   can_groups=((0.0, tuple(range(6))),))
+    immediate.pending_iq[:] = 1.0
+    immediate.apply_substep()
+    checks["ideal_can_and_current_immediate"] = bool((immediate.applied_iq == 1.).all())
+    immediate.pending_iq[:] = 0.5
+    for _ in range(3):
+        immediate.apply_substep()
+    checks["ideal_can_preserves_500hz"] = bool((immediate.applied_iq == 1.).all())
+    immediate.apply_substep()
+    checks["ideal_can_delivers_next_period"] = bool((immediate.applied_iq == 0.5).all())
+
+    # Distinguish a driver-local time constant from an observed end-to-end
+    # step response. Measure elapsed physics time from enqueue, not transmit.
+    # This excludes feedback sampling, target slew, and the initial warmup.
+    end_to_end = []
+    for trial_tau in (0.0005, 0.00067, 0.001, tau):
+        trial = RainForceExecution(1, 0.0005, cfg, motor_model={
+            "hip_tau_s": trial_tau, "wheel_tau_s": trial_tau,
+        })
+        trial.pending_iq[:] = 1.0
+        reached = [None] * 6
+        for i in range(30):
+            trial.apply_substep()
+            for j, value in enumerate(trial.applied_iq[0].tolist()):
+                if reached[j] is None and value >= 0.95 - 1e-6:
+                    reached[j] = (i + 1) * 0.0005
+        end_to_end.append({"tau_s": trial_tau, "enqueue_to_95_percent_s": reached})
+    checks["can_offsets_add_to_local_settling"] = all(
+        math.isclose(value, expected, abs_tol=1e-9)
+        for value, expected in zip(end_to_end[-1]["enqueue_to_95_percent_s"],
+                                   (0.007, 0.007, 0.008, 0.008, 0.007, 0.008))
+    )
+
     # Caps remain enforced even if exhausted while current is still tracking.
     execution.applied_iq[:, :4] = 2.3
     execution.apply_substep(torch.ones(2, 4, dtype=torch.bool))
@@ -71,10 +105,12 @@ def main():
     out = {
         "passed": all(checks.values()),
         "checks": checks,
-        "assumption": "First-order 95% settling at 5ms; nominal model, not calibrated",
+        "assumption": "First-order driver-local 95% settling at 5ms; conservative nominal model, not calibrated",
         "tau_s": tau,
         "unit_step_hip_samples_0p5ms": trace,
         "can_trace": history,
+        "enqueue_to_current_step_trials": end_to_end,
+        "timing_note": "Step bypasses command slew and warmup; feedback sampling is excluded. CAN period is not CAN latency.",
     }
     report_path = ROOT / "logs/balance_training/current_loop_unit_check.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)

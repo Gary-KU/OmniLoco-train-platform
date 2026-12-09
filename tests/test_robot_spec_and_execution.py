@@ -191,6 +191,49 @@ class RobotSpecAndExecutionTest(unittest.TestCase):
         finally:
             env.close()
 
+    def test_mujoco_friction_randomization_resamples_only_reset_environment(self):
+        try:
+            import mujoco
+        except ImportError:
+            self.skipTest("mujoco not installed")
+        from wheelleg.backends import make_environment
+
+        cfg = standing_config(.09)
+        cfg["friction_randomization"] = {
+            "wheel_frictionloss_nm": [0.001, 0.006],
+            "wheel_ground_friction": [0.4, 0.8],
+        }
+        env = make_environment("mujoco", cfg, 2, 17, "cpu", 2)
+        replay = make_environment("mujoco", cfg, 2, 17, "cpu", 2)
+        try:
+            before = env.sampled_friction()
+            self.assertEqual(before, replay.sampled_friction())
+            self.assertIsNot(env.models[0], env.models[1])
+            self.assertNotEqual(*before["wheel_frictionloss_nm"])
+            self.assertNotEqual(*before["wheel_ground_friction"])
+            self.assertNotEqual(*before["wheel_frictionloss_nm"][0])
+            env.reset_ids(torch.tensor([0]))
+            after = env.sampled_friction()
+            for name in before:
+                self.assertNotEqual(before[name][0], after[name][0])
+                self.assertEqual(before[name][1], after[name][1])
+
+            for _ in range(10):
+                env.step(torch.zeros(2, 6))
+            for i, data in enumerate(env.data):
+                self.assertGreater(data.ncon, 0)
+                floor = env.models[i].geom("floor").id
+                wheel_floor_frictions = [c.friction[0] for c in data.contact
+                                         if floor in (c.geom1, c.geom2)]
+                self.assertTrue(wheel_floor_frictions)
+                for friction in wheel_floor_frictions:
+                    self.assertAlmostEqual(friction, after["wheel_ground_friction"][i])
+                dof_friction = data.efc_type == mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF
+                self.assertEqual(sorted(data.efc_id[dof_friction]), sorted(env.vi[4:]))
+        finally:
+            env.close()
+            replay.close()
+
     def test_registered_execution_does_not_compute_discarded_legacy_torque(self):
         from unittest.mock import patch
         try:

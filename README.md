@@ -17,14 +17,14 @@ src/wheelleg/                唯一主 Python 源码包（PyPA src/ 布局）
 │   ├── constants.py         关节顺序、单位与共享常量
 │   ├── model/               RobotSpec、CAD 几何、五连杆运动学、闭环约束与一阶电流环
 │   ├── observations/        IMU / 编码器观测、里程计、噪声与延迟队列
-│   ├── control/             可插拔执行链（ExecutionChain / rainforce / direct_pd）与外环控制
+│   ├── control/             可插拔执行链（ExecutionChain / rainforce / direct_pd / mylegwheel_lqr）与外环控制
 │   └── rewards/             站立平衡、启动响应与精度奖励
 ├── learning/                共享 PPO 训练器、策略工厂与检查点校验
 ├── backends/                严格隔离的双物理仿真后端
 │   ├── __init__.py          延迟后端工厂 make_environment()
 │   ├── mujoco/              MuJoCo 环境、URDF→MJCF 转换、物理审计与键盘演示
 │   └── isaacgym/            Isaac Gym 并行物理环境封装
-├── workflows/               双后端共享训练、验收与后端契约检查入口
+├── workflows/               双后端共享训练、验收、非 RL 经典控制仿真与后端契约检查入口
 └── deployment/              静态 CAD 审计与 TorchScript / ONNX / C 导出
 
 configs/                     唯一配置真源（<robot>/ + common/ + experiments/）
@@ -54,6 +54,8 @@ python -m pip install -e . --no-deps
 
 # 2. 启动 MuJoCo 可视化键盘演示（方向键驾驶，Q/E 调腿长，空格停车，R 重置）
 ./manage.sh demo --terrain flat --seconds 300
+# 或直接启动非 RL 的 MyLegwheel LQR + VMC 经典控制仿真（共用同一套 URDF，无需任何权重文件）：
+./manage.sh sim --controller lqr --viewer --terrain flat --seconds 300
 # 也可以试波浪路或 1 cm 跳台：
 ./manage.sh demo --terrain wave --seconds 300
 ./manage.sh demo --terrain ramp --ramp-height 0.01 --seconds 300
@@ -117,6 +119,7 @@ conda activate wheelleg_mujoco
 - **替换控制器/执行链（`ExecutionChain` 注册表）**：
   - `--controller rainforce`（默认）：模拟 500 Hz 控制 / 1 kHz 反馈、启动斜坡、电流限幅与保护逻辑（[configs/wheelleg/rainforce.json](configs/wheelleg/rainforce.json)）。
   - `--controller direct_pd`：简洁通用的髋 PD + 支撑前馈 + 轮速控制执行链（[configs/wheelleg/direct_pd.json](configs/wheelleg/direct_pd.json)）。
+  - `--controller lqr`（非 RL 经典控制）：完整移植自 `Gary-KU/mylegwheel` 的六状态 LQR + 五连杆 VMC + 腿高 PI + 差动同步 + Yaw PI 执行链（[configs/wheelleg/lqr.json](configs/wheelleg/lqr.json)，注册名 `mylegwheel_lqr`），无需强化学习权重即可直接在 MuJoCo / Isaac Gym 中运行。
   - 自定义控制器：继承 [ExecutionChain](src/wheelleg/core/control/base_execution.py) 并调用 `register_execution("my_ctrl", MyExecution)`。
 
 ```bash

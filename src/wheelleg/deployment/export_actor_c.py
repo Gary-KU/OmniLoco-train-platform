@@ -21,12 +21,14 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from wheelleg.core.control.rainforce import validate_checkpoint_action_contract
+from wheelleg.deployment.acceptance import validate_export_reports, write_controller_config
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--validation-report", type=Path, nargs="+", help="Require strict matching multi-seed simulation acceptance")
     args = parser.parse_args()
     source = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     cfg = source["legged_gym_env_config"]
@@ -39,6 +41,7 @@ def main():
     contract = validate_checkpoint_action_contract(source)
     if source["training_config"]["policy"]["activation"].lower() != "elu":
         raise ValueError("C exporter currently supports ELU actors only")
+    qualification = validate_export_reports(args.checkpoint, source, args.validation_report)
     weights = source["model_state_dict"]
     indices = sorted(
         int(k.split(".")[1])
@@ -157,7 +160,11 @@ void wheelleg_actor(const float input[{inputs}], float output[{outputs}]);
         policy_action_contract=contract,
         distillation=source.get("distillation"),
     )
+    manifest.update({k:v for k,v in qualification.items() if k != 'acceptance_results'})
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    write_controller_config(args.output, source, qualification)
+    if qualification['simulation_stage_passed']:
+        (args.output / "validation.json").write_text(json.dumps(qualification, indent=2))
     print(
         json.dumps(
             {

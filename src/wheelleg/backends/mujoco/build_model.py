@@ -87,6 +87,129 @@ def _restore_source_precision(root, urdf):
             joint.set("range", limit.get("lower") + " " + limit.get("upper"))
 
 
+def _apply_studio_visuals(root, world, terrain):
+    """Apply clean skybox, studio lighting, checkered floor, and distance markers.
+
+    Strictly visual-only: never modifies collision masks, inertia, or friction.
+    """
+    visual = root.find("visual")
+    if visual is None:
+        visual = ET.SubElement(root, "visual")
+    ET.SubElement(
+        visual,
+        "headlight",
+        ambient="0.42 0.44 0.48",
+        diffuse="0.62 0.64 0.66",
+        specular="0.15 0.15 0.15",
+    )
+    ET.SubElement(visual, "rgba", haze="0.82 0.88 0.95 1")
+    ET.SubElement(visual, "quality", shadowsize="4096")
+    ET.SubElement(visual, "map", fogstart="6", fogend="22", znear="0.01", zfar="50")
+
+    asset = root.find("asset")
+    if asset is None:
+        asset = ET.SubElement(root, "asset")
+    ET.SubElement(
+        asset,
+        "texture",
+        type="skybox",
+        builtin="gradient",
+        rgb1="0.45 0.66 0.88",
+        rgb2="0.90 0.94 0.98",
+        width="512",
+        height="512",
+    )
+    ET.SubElement(
+        asset,
+        "texture",
+        name="grid_tex",
+        type="2d",
+        builtin="checker",
+        width="512",
+        height="512",
+        rgb1="0.86 0.89 0.92",
+        rgb2="0.74 0.79 0.85",
+        mark="edge",
+        markrgb="0.54 0.60 0.68",
+    )
+    ET.SubElement(
+        asset,
+        "material",
+        name="grid_mat",
+        texture="grid_tex",
+        texrepeat="2 2",
+        texuniform="true",
+        reflectance="0.12",
+        specular="0.2",
+        shininess="0.3",
+    )
+
+    floor = world.find("geom[@name='floor']")
+    if floor is not None:
+        floor.set("material", "grid_mat")
+
+    # Subtle non-colliding ground reference lines (origin + 1 m / 2 m ticks)
+    if terrain == "flat":
+        ET.SubElement(
+            world,
+            "geom",
+            name="vis_origin_line",
+            type="box",
+            pos="0 0 0.0002",
+            size="0.008 1.5 0.0002",
+            contype="0",
+            conaffinity="0",
+            rgba="0.18 0.52 0.82 0.65",
+        )
+        ET.SubElement(
+            world,
+            "geom",
+            name="vis_center_track",
+            type="box",
+            pos="0 0 0.00015",
+            size="6.0 0.005 0.00015",
+            contype="0",
+            conaffinity="0",
+            rgba="0.25 0.55 0.82 0.35",
+        )
+        for dist in (-2.0, -1.0, 1.0, 2.0, 3.0):
+            ET.SubElement(
+                world,
+                "geom",
+                name=f"vis_tick_{dist:+.0f}m",
+                type="box",
+                pos=f"{dist} 0 0.0002",
+                size="0.005 0.8 0.0002",
+                contype="0",
+                conaffinity="0",
+                rgba="0.35 0.45 0.56 0.45",
+            )
+
+    # Two-point studio lighting: warm key light with soft shadow + cool fill light
+    ET.SubElement(
+        world,
+        "light",
+        name="key_light",
+        directional="true",
+        pos="2 -3 5",
+        dir="-0.35 0.5 -1",
+        diffuse="0.85 0.83 0.78",
+        specular="0.25 0.25 0.25",
+        castshadow="true",
+    )
+    ET.SubElement(
+        world,
+        "light",
+        name="fill_light",
+        directional="true",
+        pos="-3 3 4",
+        dir="0.5 -0.5 -0.8",
+        diffuse="0.28 0.33 0.40",
+        specular="0.05 0.05 0.05",
+        castshadow="false",
+    )
+
+
 def build(
     output,
     terrain="flat",
@@ -143,7 +266,7 @@ def build(
         conaffinity="1",
         name="floor",
         type="plane",
-        size="5 5 .1",
+        size="20 20 .1",
         friction="1 0.005 0.0001",
     )
     if terrain == "wave":
@@ -183,7 +306,7 @@ def build(
             contype="2",
             conaffinity="1",
             friction="1 0.005 0.0001",
-            rgba=".4 .6 .4 1",
+            rgba="0.18 0.56 0.52 1",
         )
     if flight_imu:
         ET.SubElement(base, "site", name="flight_imu", pos="0 0 0", size=".001")
@@ -193,7 +316,7 @@ def build(
             name="flight_accel",
             site="flight_imu",
         )
-    ET.SubElement(world, "light", pos="0 -2 3")
+    _apply_studio_visuals(root, world, terrain)
     metadata = spec.load_loop_metadata()
     equality = ET.SubElement(root, "equality")
     # Two point constraints along the hinge axis leave exactly one rotational DOF.
@@ -211,6 +334,7 @@ def build(
                     name=c["name"] + "_%s_%s" % (end, n),
                     pos=" ".join(map(str, pos)),
                     size=".001",
+                    rgba="0 0 0 0",
                 )
         for n in (0, 1):
             ET.SubElement(

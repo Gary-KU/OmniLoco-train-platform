@@ -4,7 +4,8 @@ Physics truth is used for reward/termination/reporting only. Policy observations
 and outer-loop feedback use the same noisy, delayed IMU/encoder contract as Gym.
 """
 
-from copy import deepcopy
+from copy import copy, deepcopy
+import math
 from pathlib import Path
 import json
 import xml.etree.ElementTree as ET
@@ -28,6 +29,7 @@ from wheelleg.core.control.leg_control import (
 from wheelleg.core.control.base_execution import make_execution
 from wheelleg.core.control.commands import slew_commands
 from wheelleg.core.model.robot_spec import resolve_robot_spec
+from wheelleg.core.rewards.standing import LOW_SPEED_TRACKING, low_speed_tracking_reward, standing_reward
 
 
 class MujocoWheelLeg:
@@ -47,8 +49,10 @@ class MujocoWheelLeg:
         ramp_height=0.03,
         flight_mode="support",
         robot=None,
+        h723_spin_calibration=False,
     ):
         self.flight_mode = flight_mode
+        self.h723_spin_calibration = h723_spin_calibration
         self.config = deepcopy(config)
         self.environment_config = deepcopy(config)
         self.robot = resolve_robot_spec(robot or config.get("robot"))
@@ -56,6 +60,14 @@ class MujocoWheelLeg:
         self.seed = seed
         self.training = training
         self.rng = np.random.default_rng(seed)
+        self.train_low_speed = training == LOW_SPEED_TRACKING
+        if self.train_low_speed:
+            low, high = config["commands"]["forward_speed_range"]
+            if not (math.isfinite(low) and math.isfinite(high) and low < high):
+                raise ValueError("Low-speed training requires a finite forward speed range")
+            self.training_forward_speed_range = (low, high)
+            self.drive_start_s = torch.zeros(num_envs)
+            self.drive_speed = torch.zeros(num_envs)
         model_path = build(
             self.robot.asset_root / f"mujoco/{terrain}.xml",
             terrain, wave_height, wave_length,
@@ -76,7 +88,6 @@ class MujocoWheelLeg:
             self.anchor_id = self.model.body_mocapid[self.model.body("bench_anchor").id]
         else:
             self.model = mujoco.MjModel.from_xml_path(str(model_path))
-        self.data = [mujoco.MjData(self.model) for _ in range(num_envs)]
         self.dt = 0.002
         self.physics_dt = self.model.opt.timestep
         self.substeps = round(self.dt / self.physics_dt)
@@ -86,6 +97,9 @@ class MujocoWheelLeg:
         names = self.robot.active_joints
         self.qi = np.array([self.model.joint(n).qposadr[0] for n in names])
         self.vi = np.array([self.model.joint(n).dofadr[0] for n in names])
+        self._apply_joint_physics(config)
+        self._configure_friction_randomization(config.get("friction_randomization"))
+        self.data = [mujoco.MjData(model) for model in self.models]
         self.base = self.model.body(self.robot.root_body).id
         self.initial_length = float(config["env"]["initial_leg_length"])
         self.initial_pose = make_initial_pose(
@@ -150,6 +164,88 @@ class MujocoWheelLeg:
         self.rainforce = self.execution
         self.reset()
 
+    def _apply_joint_physics(self, config):
+        """Apply optional joint frictionloss, damping, armature, and floor friction."""
+        jp = dict(config.get("joint_physics") or {})
+        exec_jp = (config.get("execution") or {}).get("joint_physics")
+        if isinstance(exec_jp, dict):
+            jp = {**exec_jp, **jp}
+        if not jp:
+            return
+        for idx in self.vi[:4]:
+            if "hip_frictionloss_nm" in jp:
+                self.model.dof_frictionloss[idx] = float(jp["hip_frictionloss_nm"])
+            if "hip_damping" in jp:
+                self.model.dof_damping[idx] = float(jp["hip_damping"])
+            if "hip_armature" in jp:
+                self.model.dof_armature[idx] = float(jp["hip_armature"])
+        for idx in self.vi[4:]:
+            if "wheel_frictionloss_nm" in jp:
+                self.model.dof_frictionloss[idx] = float(jp["wheel_frictionloss_nm"])
+            if "wheel_damping" in jp:
+                self.model.dof_damping[idx] = float(jp["wheel_damping"])
+            if "wheel_armature" in jp:
+                self.model.dof_armature[idx] = float(jp["wheel_armature"])
+        if "wheel_left_frictionloss_nm" in jp:
+            self.model.dof_frictionloss[self.vi[4]] = float(jp["wheel_left_frictionloss_nm"])
+        if "wheel_right_frictionloss_nm" in jp:
+            self.model.dof_frictionloss[self.vi[5]] = float(jp["wheel_right_frictionloss_nm"])
+        if "floor_friction" in jp:
+            floor_id = self.model.geom("floor").id
+            self.model.geom_friction[floor_id, 0] = float(jp["floor_friction"])
+
+    def _configure_friction_randomization(self, ranges):
+        if ranges is None:
+            ranges = {}
+        supported = {"wheel_frictionloss_nm", "wheel_ground_friction"}
+        if not isinstance(ranges, dict) or ranges.keys() - supported:
+            raise ValueError("friction_randomization accepts wheel_frictionloss_nm and wheel_ground_friction ranges")
+        for name, bounds in ranges.items():
+            if (not isinstance(bounds, (tuple, list)) or len(bounds) != 2 or
+                    any(type(v) not in (int, float) or not math.isfinite(v) for v in bounds) or
+                    not 0 <= bounds[0] <= bounds[1]):
+                raise ValueError(f"{name} needs an ordered, finite, nonnegative [min, max] range")
+        self.friction_ranges = ranges
+        self.models = [self.model] * self.num_envs
+        if not ranges:
+            return
+
+        # MjData holds episode state; friction lives in MjModel. Give each
+        # randomized environment its own model, keeping model 0 for viewers.
+        self.models[1:] = [copy(self.model) for _ in range(self.num_envs - 1)]
+        self.friction_rng = np.random.default_rng(np.random.SeedSequence(self.seed).spawn(1)[0])
+        if "wheel_ground_friction" in ranges:
+            wheel_bodies = [self.model.body(name).id for name in self.robot.wheel_bodies]
+            contact_geom = (self.model.geom_contype != 0) | (self.model.geom_conaffinity != 0)
+            wheel_geom = np.isin(self.model.geom_bodyid, wheel_bodies) & contact_geom
+            ground_geom = (self.model.geom_bodyid == 0) & contact_geom
+            if not np.isin(wheel_bodies, self.model.geom_bodyid[wheel_geom]).all() or not ground_geom.any():
+                raise ValueError("Wheel-ground friction randomization requires wheel and ground collision geoms")
+            self.friction_contact_geoms = np.flatnonzero(wheel_geom | ground_geom)
+            if (np.isin(self.model.pair_geom1, self.friction_contact_geoms) &
+                    np.isin(self.model.pair_geom2, self.friction_contact_geoms)).any():
+                raise ValueError("Explicit wheel-ground contact pairs override geom friction")
+
+    def _sample_friction(self, model):
+        ranges = self.friction_ranges
+        if "wheel_frictionloss_nm" in ranges:
+            model.dof_frictionloss[self.vi[4:]] = self.friction_rng.uniform(
+                *ranges["wheel_frictionloss_nm"], size=2)
+        if "wheel_ground_friction" in ranges:
+            # Set both sides of the contact so geom mixing cannot clamp a
+            # sampled low coefficient to a fixed tire or ground coefficient.
+            model.geom_friction[self.friction_contact_geoms, 0] = self.friction_rng.uniform(
+                *ranges["wheel_ground_friction"])
+
+    def sampled_friction(self):
+        samples = {}
+        if "wheel_frictionloss_nm" in self.friction_ranges:
+            samples["wheel_frictionloss_nm"] = [m.dof_frictionloss[self.vi[4:]].tolist() for m in self.models]
+        if "wheel_ground_friction" in self.friction_ranges:
+            geom = self.friction_contact_geoms[0]
+            samples["wheel_ground_friction"] = [float(m.geom_friction[geom, 0]) for m in self.models]
+        return samples
+
     @staticmethod
     def tensor(value):
         return torch.tensor(np.asarray(value).copy(), dtype=torch.float32)
@@ -163,7 +259,7 @@ class MujocoWheelLeg:
     def physical(self):
         angles = []
         velocities = []
-        for d in self.data:
+        for model, d in zip(self.models, self.data):
             R = d.xmat[self.base].reshape(3, 3)
             angles.append(
                 [
@@ -173,7 +269,7 @@ class MujocoWheelLeg:
             )
             v = np.zeros(6)
             mujoco.mj_objectVelocity(
-                self.model, d, mujoco.mjtObj.mjOBJ_XBODY, self.base, v, 1
+                model, d, mujoco.mjtObj.mjOBJ_XBODY, self.base, v, 1
             )
             velocities.append(v)
         return self.tensor(angles), self.tensor(velocities)
@@ -203,7 +299,7 @@ class MujocoWheelLeg:
         body_ids = [self.model.body(n).id for n in self.robot.wheel_bodies]
         floor = self.model.geom("floor").id
         result = np.zeros((self.num_envs, 2))
-        for i, d in enumerate(self.data):
+        for i, (model, d) in enumerate(zip(self.models, self.data)):
             for j in range(d.ncon):
                 contact = d.contact[j]
                 if floor not in (contact.geom1, contact.geom2):
@@ -212,14 +308,16 @@ class MujocoWheelLeg:
                 body = self.model.geom_bodyid[other]
                 if body in body_ids:
                     force = np.zeros(6)
-                    mujoco.mj_contactForce(self.model, d, j, force)
+                    mujoco.mj_contactForce(model, d, j, force)
                     result[i, body_ids.index(body)] += force[0]
         return self.tensor(result)
 
     def reset_ids(self, ids):
         for i in ids.tolist():
-            d = self.data[i]
-            mujoco.mj_resetData(self.model, d)
+            model, d = self.models[i], self.data[i]
+            if self.friction_ranges:
+                self._sample_friction(model)
+            mujoco.mj_resetData(model, d)
             pose = self.initial_pose
             d.qpos[:3] = pose["root_position"]
             q = pose["root_quaternion_xyzw"]
@@ -230,7 +328,7 @@ class MujocoWheelLeg:
                 d.mocap_pos[self.anchor_id] = d.qpos[:3]
                 d.mocap_quat[self.anchor_id] = d.qpos[3:7]
                 d.eq_active[self.fixture_id] = True
-            mujoco.mj_forward(self.model, d)
+            mujoco.mj_forward(model, d)
         if self.flight is not None:
             self.flight.reset(ids.numpy(), self.acceleration())
         self.actions[ids] = 0
@@ -243,6 +341,11 @@ class MujocoWheelLeg:
         if self.training == "ramp":
             # Vary arrival timing without changing commanded speed or acceleration.
             self.ramp_start_s[ids] = self.tensor(self.rng.uniform(1.5, 2.3, len(ids)))
+        if self.train_low_speed:
+            self.drive_start_s[ids] = self.tensor(self.rng.uniform(1.5, 2.5, len(ids)))
+            self.drive_speed[ids] = self.tensor(
+                self.rng.uniform(*self.training_forward_speed_range, len(ids))
+            )
         self.episode_length_buf[ids] = 0
         self.returns[ids] = 0
         self.hold.reset(ids)
@@ -276,6 +379,8 @@ class MujocoWheelLeg:
         f, y = self.hold.corrections(self.commands, self.targets)
         ref[:, 0] += f
         ref[:, 2] += y
+        if self.h723_spin_calibration:
+            self._calibrate_h723_spin_reference(ref)
         frame = build_sensor_frame(self.sensor.sample, ref, self.actions)
         self.obs = torch.cat((self.history.reshape(self.num_envs, -1), frame), 1)
         if advance:
@@ -284,6 +389,30 @@ class MujocoWheelLeg:
         if ids is not None:
             self.obs[~observed] = previous_obs[~observed]
         return self.obs
+
+    def _calibrate_h723_spin_reference(self, reference):
+        yaw = self.commands[:, 2]
+        spinning = (
+            (self.targets[:, 0].abs() < 1e-5)
+            & (self.commands[:, 0].abs() < 0.02)
+            & (yaw.abs() > 1e-5)
+        )
+        # The bundled actor couples forward motion into yaw, with different
+        # responses for left/right and for different leg lengths. Fit the
+        # reference terms from stationary-origin ±1 rad/s MuJoCo trials.
+        height_from_nominal_cm = ((self.commands[:, 3] - 0.09) * 100).clamp(-1, 1)
+        left = yaw >= 0
+        forward_gain = torch.where(
+            left, -0.48 + 0.18 * height_from_nominal_cm,
+            -0.52 + 0.24 * height_from_nominal_cm,
+        )
+        yaw_gain = torch.where(
+            left, 0.745 - 0.045 * height_from_nominal_cm,
+            0.978 + 0.027 * height_from_nominal_cm,
+        )
+        reference[:, 0] += torch.where(spinning, forward_gain * yaw, 0.0)
+        yaw_adjustment = (yaw_gain - self.hold.turn_reference_scale) * yaw
+        reference[:, 2] += torch.where(spinning, yaw_adjustment, 0.0)
 
     def reset(self):
         self.reset_ids(torch.arange(self.num_envs))
@@ -306,6 +435,9 @@ class MujocoWheelLeg:
             q, v = self.rainforce.feedback_q, self.rainforce.feedback_v
             heading_error = self.hold.heading_error_rad() if c.get("stationary_heading_kp_nm_rad") else None
             position_error = self.hold.position_error_m() if c.get("stationary_position_to_pitch_rad_m") else None
+            phys_angles, phys_vel = self.physical()
+            if hasattr(self.rainforce, "set_roll_feedback"):
+                self.rainforce.set_roll_feedback(phys_angles[:, 1], phys_vel[:, 0])
             self.rainforce.prepare(self.actions, self.sensor.sample, q, v, c,
                                    self.budget >= self.robot.hip_peak_duration_s,
                                    self.targets, self.commands,
@@ -361,24 +493,24 @@ class MujocoWheelLeg:
                 torque[:, :4].abs() > self.robot.hip_continuous_nm
             ) * self.physics_dt
             self.last_torque_peak = torch.maximum(self.last_torque_peak, torque.abs())
-            for i, d in enumerate(self.data):
+            for i, (model, d) in enumerate(zip(self.models, self.data)):
                 d.qfrc_applied[:] = 0
                 d.qfrc_applied[self.vi] = torque[i].numpy()
-                mujoco.mj_step(self.model, d)
+                mujoco.mj_step(model, d)
             if self.rainforce is not None:
                 _, rates = self.joints()
                 rainforce_wheel_rates.append(
                     rates[:, 4:] * rates.new_tensor(self.robot.wheel_forward_signs)
                 )
                 if bool(self.rainforce.feedback_due().any()):
-                    for d in self.data:
-                        mujoco.mj_forward(self.model, d)
+                    for model, d in zip(self.models, self.data):
+                        mujoco.mj_forward(model, d)
                     q_feedback, v_feedback = self.joints()
                     self.rainforce.capture_feedback(q_feedback, v_feedback, self.truth())
                 else:
                     self.rainforce.capture_feedback()
-        for d in self.data:
-            mujoco.mj_forward(self.model, d)
+        for model, d in zip(self.models, self.data):
+            mujoco.mj_forward(model, d)
         angles, velocity = self.physical()
         sensor_truth = self.truth()
         # Simulator state appears only in learning targets and diagnostics.
@@ -400,9 +532,20 @@ class MujocoWheelLeg:
         if self.rainforce is not None:
             failure |= self.rainforce.guard_mask != 0
         if self.config.get("balance_training"):
-            from wheelleg.core.rewards.standing import standing_reward
-            reward = standing_reward(angles,velocity[:,3:],velocity[:,:3],
-                self.tensor([d.qpos[:2] for d in self.data])-self.stand_start_xy,legs_error,failure)
+            xy = self.tensor([d.qpos[:2] for d in self.data])
+            if self.train_low_speed:
+                parked = (self.commands[:, 0].abs() < 1e-6) & (self.targets[:, 0].abs() < 1e-6)
+                # Anchor each stop after the deceleration ramp finishes.
+                self.stand_start_xy[~parked] = xy[~parked]
+                reward = low_speed_tracking_reward(
+                    angles, velocity[:, 3:], velocity[:, :3], xy - self.stand_start_xy,
+                    legs_error, failure, self.commands[:, 0],
+                )
+            else:
+                reward = standing_reward(
+                    angles, velocity[:, 3:], velocity[:, :3], xy - self.stand_start_xy,
+                    legs_error, failure,
+                )
         self.episode_length_buf += 1
         ramp_success = torch.zeros(self.num_envs, dtype=torch.bool)
         if self.training == "ramp":
@@ -443,6 +586,10 @@ class MujocoWheelLeg:
             for i in range(self.num_envs):
                 if self.episode_length_buf[i] % 1500 == 0:
                     self.targets[i, 0] = float(self.rng.choice([0.0, 0.0, -1.0, 1.0]))
+        if self.train_low_speed:
+            drive_time = self.episode_length_buf * self.dt - self.drive_start_s
+            moving = (drive_time >= 0) & (drive_time.remainder(4.5) < 2.0)
+            self.targets[:, 0] = torch.where(moving, self.drive_speed, 0.0)
         before_height = self.commands[:, 3].clone()
         self.commands = slew_commands(self.commands, self.targets, self.dt, 0.8, 2.5)
         self.commands[:, 3] = before_height + (
@@ -458,6 +605,8 @@ class MujocoWheelLeg:
             velocity=velocity,
             leg_error=legs_error,
         )
+        if self.train_low_speed:
+            info["parked_command"] = parked
         if self.fixture is not None:
             info["fixture_active"] = torch.tensor([bool(d.eq_active[self.fixture_id]) for d in self.data])
         if self.rainforce is not None:

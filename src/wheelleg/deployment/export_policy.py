@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from wheelleg.core.control.rainforce import validate_checkpoint_action_contract
+from wheelleg.deployment.acceptance import validate_export_reports, write_controller_config
 
 
 def main():
@@ -21,6 +22,7 @@ def main():
     p.add_argument("--output", required=True, type=Path)
     p.add_argument("--validation-inputs", type=Path, help="Recorded distillation dataset")
     p.add_argument("--require-onnx", action="store_true")
+    p.add_argument("--validation-report", type=Path, nargs="+", help="Require strict matching multi-seed simulation acceptance")
     a = p.parse_args()
     load_options = (
         {"weights_only": False}
@@ -44,6 +46,7 @@ def main():
     contract = validate_checkpoint_action_contract(s)
     if s["training_config"]["policy"]["activation"].lower() != "elu":
         raise ValueError("Exporter currently supports ELU actors only")
+    qualification = validate_export_reports(a.checkpoint, s, a.validation_report)
     w = s["model_state_dict"]
     layers = []
     indices = sorted(
@@ -91,6 +94,7 @@ def main():
         stm32cube_ai_analyzed=False,
         board_latency_measured=False,
     )
+    meta.update({k:v for k,v in qualification.items() if k != 'acceptance_results'})
     try:
         options = (
             {"dynamo": False}
@@ -135,6 +139,9 @@ def main():
     (a.output / "manifest.json").write_text(json.dumps(meta, indent=2))
     print("Exported", a.output)
     (a.output / "metadata.json").write_text(json.dumps(meta, indent=2))
+    write_controller_config(a.output, s, qualification)
+    if qualification['simulation_stage_passed']:
+        (a.output / "validation.json").write_text(json.dumps(qualification, indent=2))
 
 
 if __name__ == "__main__":

@@ -68,6 +68,11 @@ def main():
         type=float,
         help="Experimental physical wheel current time constant (seconds)",
     )
+    parser.add_argument("--can-sync-delay-s", type=float,
+                        help="Simulated simultaneous CAN command delivery delay, not send period")
+    parser.add_argument("--parked-wheel-speed-target", type=float,
+                        help="Training-only soft wheel speed target in rad/s after 7 seconds")
+    parser.add_argument("--position-kp", type=float, help="Encoder parking position gain (1/s)")
     parser.add_argument("--leg-kd", type=float, help="Experimental hip PD damping")
     parser.add_argument(
         "--leg-differential-kd",
@@ -128,6 +133,7 @@ def main():
         apply_trial_damping,
         motor_model_for_trial,
     )
+    from wheelleg.core.rewards.standing import LOW_SPEED_TRACKING
     explicit_run = [f"run.{key}={json.dumps(value)}" for key, value in (
         ("height", args.height), ("iterations", args.iterations),
         ("rollout_steps", args.rollout_steps), ("seed", args.seed),
@@ -240,6 +246,9 @@ def main():
             args.wheel_current_tau_s,
             args.leg_kd,
             args.leg_differential_kd,
+            args.can_sync_delay_s,
+            args.parked_wheel_speed_target,
+            args.position_kp,
         )
     )
     if response_override and args.checkpoint and not args.actor_only:
@@ -269,9 +278,18 @@ def main():
     )
 
     source = None
+    low_speed_training = config.get("balance_training") == LOW_SPEED_TRACKING
+    if low_speed_training and args.backend != "mujoco":
+        parser.error("Low-speed tracking training requires the MuJoCo backend")
     if args.checkpoint:
         source = torch.load(args.checkpoint, map_location=device, weights_only=False)
         validate_model_fingerprint(source, expected_fingerprint)
+        saved_task = source["legged_gym_env_config"].get("balance_training")
+        if (saved_task == LOW_SPEED_TRACKING or low_speed_training) and (
+            saved_task != config.get("balance_training") or
+            source["legged_gym_env_config"]["commands"] != config["commands"]
+        ) and not args.actor_only:
+            parser.error("Changing the low-speed training task or its commands requires --actor-only")
         if "rainforce" in config:
             if validate_checkpoint_action_contract(source) != contract:
                 raise ValueError("Checkpoint action contract mismatch")
@@ -314,6 +332,17 @@ def main():
         config["motor_model"] = deepcopy(
             source["legged_gym_env_config"].get("motor_model", {})
         )
+        for key in ("simulation_can_sync_delay_s", "parked_wheel_speed_target_rad_s"):
+            saved = source["legged_gym_env_config"].get(key)
+            if key not in config and saved is not None:
+                config[key] = saved
+            if config.get(key) != saved and not args.actor_only:
+                parser.error("An altered CAN timing or parked wheel reward requires --actor-only")
+        saved_friction = source["legged_gym_env_config"].get("friction_randomization")
+        if "friction_randomization" not in config and saved_friction is not None:
+            config["friction_randomization"] = deepcopy(saved_friction)
+        if (config.get("friction_randomization") or {}) != (saved_friction or {}) and not args.actor_only:
+            parser.error("Changing friction randomization with a checkpoint requires --actor-only")
 
     if args.disable_wheel_speed_stop:
         if "rainforce" in config and config["rainforce"].get("wheel_guard_rad_s", 10.0) is not None:
@@ -351,6 +380,19 @@ def main():
             config.get("motor_model"), args.hip_current_tau_s, args.wheel_current_tau_s
         )
         apply_trial_damping(config, args.leg_kd, args.leg_differential_kd)
+    if args.can_sync_delay_s is not None:
+        config["simulation_can_sync_delay_s"] = args.can_sync_delay_s
+    if args.position_kp is not None:
+        if not math.isfinite(args.position_kp) or not 0 < args.position_kp <= 4:
+            parser.error("Position gain must be within (0, 4] 1/s")
+        config["control"]["encoder_hold_position_kp"] = args.position_kp
+    if args.parked_wheel_speed_target is not None:
+        if not math.isfinite(args.parked_wheel_speed_target) or args.parked_wheel_speed_target <= 0:
+            parser.error("Parked wheel speed target must be positive and finite")
+        config["parked_wheel_speed_target_rad_s"] = args.parked_wheel_speed_target
+    parked_target = config.get("parked_wheel_speed_target_rad_s")
+    if parked_target is not None and ("rainforce" not in config or not math.isfinite(parked_target) or parked_target <= 0):
+        parser.error("Parked wheel speed target requires RainForce and a positive finite target")
 
     config["env"]["episode_length_s"] = episode_seconds
     log_dir = args.log_root / (
@@ -399,6 +441,8 @@ def main():
             hashlib.sha256(args.checkpoint.read_bytes()).hexdigest() if source else None
         ),
         reward=(
+            LOW_SPEED_TRACKING if low_speed_training else
+            "standing_v1_parked_wheel_speed" if parked_target is not None else
             "standing_v1_soft_wheel_speed"
             if config.get("startup_wheel_speed_cost")
             else "standing_v1"
@@ -429,16 +473,18 @@ def main():
     )
 
     env = make_environment(
-        args.backend, config, count, seed, device, episode_seconds, robot=robot_spec_ref
+        args.backend, config, count, seed, device, episode_seconds, robot=robot_spec_ref,
+        training=LOW_SPEED_TRACKING if low_speed_training else "stand",
     )
     metrics = None
-    if config.get("startup_wheel_speed_cost"):
+    if config.get("startup_wheel_speed_cost") or parked_target is not None:
         from wheelleg.core.rewards.startup import (
             StartupWheelMetrics,
             StationaryWheelSpeedCost,
         )
 
-        env = StationaryWheelSpeedCost(env)
+        env = StationaryWheelSpeedCost(env, parked_target=parked_target,
+                                      startup_cost=bool(config.get("startup_wheel_speed_cost")))
         metrics = StartupWheelMetrics()
     env.asset_fingerprint = expected_fingerprint
 

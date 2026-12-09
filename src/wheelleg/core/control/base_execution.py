@@ -287,6 +287,14 @@ def _ensure_builtins_registered() -> None:
         from wheelleg.core.control.execution import RainForceExecution
 
         _EXECUTION_REGISTRY["rainforce"] = RainForceExecution
+    if "mylegwheel_lqr" not in _EXECUTION_REGISTRY:
+        from wheelleg.core.control.lqr import MyLegwheelLQRExecution
+
+        _EXECUTION_REGISTRY["mylegwheel_lqr"] = MyLegwheelLQRExecution
+    if "mylegwheel_lmpc" not in _EXECUTION_REGISTRY:
+        from wheelleg.core.control.lmpc import MyLegwheelLMPCExecution
+
+        _EXECUTION_REGISTRY["mylegwheel_lmpc"] = MyLegwheelLMPCExecution
 
 
 def make_execution(
@@ -304,6 +312,18 @@ def make_execution(
     _ensure_builtins_registered()
     spec = resolve_robot_spec(robot or config.get("robot"))
     motor_model = config.get("motor_model")
+    sync_delay = config.get("simulation_can_sync_delay_s")
+
+    def extras(kind, controller):
+        if sync_delay is None:
+            return {}
+        import math
+        delay = float(sync_delay)
+        period = float(controller.get("dt", 0.))
+        if (kind != "rainforce" or not math.isfinite(delay) or not 0 <= delay < period
+                or not math.isclose(delay / physics_dt, round(delay / physics_dt), abs_tol=1e-8)):
+            raise ValueError("Synchronized CAN requires RainForce and a nonnegative physics-tick delay below the command period")
+        return {"can_groups": ((delay, tuple(range(6))),)}
 
     if "execution" in config and config["execution"] is not None:
         exec_cfg = dict(config["execution"])
@@ -320,6 +340,7 @@ def make_execution(
             device=device,
             motor_model=motor_model,
             robot=spec,
+            **extras(kind, exec_cfg),
         )
 
     if "rainforce" in config and config["rainforce"] is not None:
@@ -331,6 +352,7 @@ def make_execution(
             device=device,
             motor_model=motor_model,
             robot=spec,
+            **extras("rainforce", config["rainforce"]),
         )
 
     return None
