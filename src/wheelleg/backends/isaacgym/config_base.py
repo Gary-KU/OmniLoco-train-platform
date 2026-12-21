@@ -59,6 +59,7 @@ class WheelLeggedCfg(BaseConfig):
         linear_acceleration = 0.8
         yaw_acceleration = 2.0
         zero_command_fraction = 0.2
+        leg_length_rate = 0.0
 
     class observations:
         observe_leg_lengths = True

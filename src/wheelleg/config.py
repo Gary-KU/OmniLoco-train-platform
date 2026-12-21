@@ -84,8 +84,9 @@ def synchronize_run_config(config: dict) -> dict:
     height = float(run["height"])
     env["env"]["initial_leg_length"] = height
     env["env"]["episode_length_s"] = float(run["episode_seconds"])
-    env["commands"]["command"] = [0., 0., 0., height]
-    env["commands"]["leg_length_range"] = [height, height]
+    if not env["commands"].get("random_commands"):
+        env["commands"]["command"] = [0., 0., 0., height]
+        env["commands"]["leg_length_range"] = [height, height]
     train["num_steps_per_env"] = int(run["rollout_steps"])
     lr = float(run["learning_rate"])
     algorithm = train["algorithm"]

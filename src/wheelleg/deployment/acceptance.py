@@ -4,18 +4,38 @@ import json
 from pathlib import Path
 
 from wheelleg.config import load_acceptance_config
+from wheelleg.core.control.rainforce import validate_checkpoint_action_contract
 from wheelleg.learning.checkpoints import runtime_profile_digest
+
+
+def validate_feed_forward_export(state):
+    """Reject a history encoder before an exporter drops its required weights."""
+    policy = state.get('training_config', {}).get('policy', {})
+    sensors = state.get('legged_gym_env_config', {}).get('sensors', {})
+    weights = state.get('model_state_dict', {})
+    if (policy.get('policy_class') == 'spatial_sequence_v1'
+            or sensors.get('schema') == 'mylegwheel_spatial_sequence_v1'
+            or any(name.startswith('encoder.') for name in weights)):
+        raise ValueError('Sequence policy export requires both the history encoder and Actor. '
+                         'This path supports feed-forward policies only; '
+                         'exporting actor.* alone would omit the required velocity estimator.')
 
 
 def write_controller_config(output, state, qualification):
     config = state['legged_gym_env_config']
     runtime = {k: config[k] for k in ('control', 'sensors', 'rainforce', 'execution', 'robot', 'motor_model')
                if k in config}
-    runtime.update(policy_action_contract=state.get('policy_action_contract'),
+    contract = validate_checkpoint_action_contract(state) if 'rainforce' in config else state.get('policy_action_contract')
+    runtime.update(policy_action_contract=contract,
                    initial_leg_length_m=config['env']['initial_leg_length'],
                    simulation_stage_passed=qualification['simulation_stage_passed'],
                    hardware_verified=False,
                    motor_model_note='Simulation plant assumption; not a firmware delay setting')
+    if 'simulation_only' in qualification:
+        runtime.update(commands=config['commands'], simulation_only=qualification['simulation_only'],
+                       wheel_slew_mapping=qualification['wheel_slew_mapping'],
+                       yaw_wheel_feedforward_rad_s_per_rad_s=contract.get('yaw_wheel_feedforward_rad_s_per_rad_s', 0.),
+                       drive_locks=qualification['drive_locks'])
     if config.get('simulation_can_sync_delay_s') is not None:
         runtime['simulation_can_sync_delay_s'] = config['simulation_can_sync_delay_s']
         runtime['simulation_can_sync_note'] = 'Assumed simultaneous delivery of six targets; confirm against measured hardware timing'
@@ -57,3 +77,27 @@ def validate_export_reports(checkpoint, state, reports=()):
     return dict(simulation_stage_passed=True, hardware_verified=False,
                 runtime_profile_sha256=digest, acceptance_seeds=sorted(seeds),
                 acceptance_results=rows)
+
+
+def validate_sequence_c(state):
+    """Validate the 5 x 25, oldest-first sequence and the six raw outputs."""
+    from wheelleg.core.model.robot_spec import resolve_robot_spec
+    cfg = state['legged_gym_env_config']
+    policy = state['training_config']['policy']
+    contract = validate_checkpoint_action_contract(state)
+    if (cfg != state.get('environment_config', cfg) or not contract
+            or contract.get('version') != 'position_velocity_v1'
+            or contract.get('observation_shape') != [1, 125]
+            or contract.get('observation_frame_size') != 25
+            or contract.get('observation_history_frames') != 5
+            or contract.get('actor_shape') != [1, 6]
+            or contract.get('policy_period_s') != .01
+            or cfg.get('sensors', {}).get('schema') != 'mylegwheel_spatial_sequence_v1'
+            or policy.get('policy_class') != 'spatial_sequence_v1'
+            or policy.get('release_signal') or policy.get('latent_dim', 3) != 3
+            or cfg['control'].get('encoder_hold')):
+        raise ValueError('Unsupported spatial sequence, sensor, or controller contract')
+    robot = resolve_robot_spec(cfg.get('robot'))
+    if tuple(robot.wheel_forward_signs) != (-1, 1) or robot.wheel_radius_m != .0325:
+        raise ValueError('External controller requires matching encoder signs and radius')
+    return contract

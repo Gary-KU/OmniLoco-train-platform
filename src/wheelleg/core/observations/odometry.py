@@ -49,6 +49,29 @@ class PlanarWheelOdometry:
         self.distance[ids] = self.yaw[ids] = 0.
         self.initialized[ids] = False
 
+    @classmethod
+    def forward_speed(cls, sensors):
+        """Differentiate wheel-carrier geometry using measured joint/IMU rates.
+
+        The two wheel rates already have forward signs in the sensor contract.
+        A symmetric directional derivative avoids differentiating noisy positions
+        across samples. Neither world pose nor simulator velocity is used.
+        """
+        h = .001
+        rates = torch.cat((sensors[:, 1:2], sensors[:, 7:11]), -1)
+        forward, backward = sensors.clone(), sensors.clone()
+        columns = [0, 3, 4, 5, 6]
+        forward[:, columns] += h * rates
+        backward[:, columns] -= h * rates
+        wheels = sensors.new_zeros((len(sensors), 2))
+        a, p, valid_a = cls._wheel_geometry(forward, wheels)
+        b, q, valid_b = cls._wheel_geometry(backward, wheels)
+        angle = a-b
+        carrier_rate = torch.atan2(angle.sin(), angle.cos()) / (2*h)
+        speed = (WHEEL_RADIUS * (sensors[:, 11:13]+carrier_rate)
+                 - (p-q) / (2*h)).mean(-1)
+        return torch.where(valid_a & valid_b, speed, float('nan'))
+
     def update(self, sensors, wheel_angles, observed=None):
         angles, projection, valid = self._wheel_geometry(sensors, wheel_angles)
         if observed is None:

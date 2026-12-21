@@ -8,10 +8,11 @@ and LQR fallback state machine that run on the STM32H723.
 from __future__ import annotations
 
 import ctypes
+import os
 from pathlib import Path
 import subprocess
 
-DEFAULT_LMPC_REPO = Path("/home/gary/Mcu/mylegwheel-lmpc")
+DEFAULT_LMPC_REPO = Path(os.environ.get("MYLEGWHEEL_LMPC_DIR", str(Path.home() / "mylegwheel-lmpc")))
 CACHE_SO_PATH = Path(__file__).resolve().parent / "_libmylegwheel_lmpc.so"
 
 

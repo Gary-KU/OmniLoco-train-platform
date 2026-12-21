@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from wheelleg.core.control.rainforce import validate_checkpoint_action_contract
-from wheelleg.deployment.acceptance import validate_export_reports, write_controller_config
+from wheelleg.deployment.acceptance import validate_export_reports, write_controller_config, validate_feed_forward_export
 
 
 def main():
@@ -30,7 +30,10 @@ def main():
         else {}
     )
     s = torch.load(a.checkpoint, map_location="cpu", **load_options)
+    validate_feed_forward_export(s)
     cfg = s["legged_gym_env_config"]
+    if cfg.get("rainforce", {}).get("wheel_slew_nm_s", .6) is None:
+        raise ValueError("Disabled wheel slew is simulation-only")
     if (cfg.get("rainforce", {}).get("wheel_guard_rad_s", 10.0) is None or
             (cfg.get("execution") and cfg["execution"].get("wheel_guard_rad_s") is None)):
         raise ValueError(

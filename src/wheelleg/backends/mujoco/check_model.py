@@ -196,89 +196,14 @@ def audit():
         and abs(pitch_difference - 0.7) < 1e-6
     )
 
-    # In flight, the COM must fall at g. A constraint can redistribute internal
-    # forces but must not provide hidden support to the floating base.
-    data = reset(model, metadata, height=0.5)
-    start_com = data.subtree_com[model.body("base_link").id].copy()
-    duration = 0.01
-    for _ in range(round(duration / model.opt.timestep)):
-        mujoco.mj_step(model, data)
-    mujoco.mj_forward(model, data)
-    drop = start_com[2] - data.subtree_com[model.body("base_link").id, 2]
-    expected_drop = 0.5 * 9.81 * duration * (duration + model.opt.timestep)
-    measurements.update(
-        freefall_drop_m=float(drop), freefall_expected_drop_m=expected_drop
-    )
-    checks["gravity_without_support"] = (
-        abs(drop - expected_drop) < 1e-7 and data.ncon == 0
-    )
-
-    # Equal forward axle torques must spin both wheels forward and react against
-    # positive body pitch. Signs match the original encoder/IMU contract.
-    model.opt.gravity[:] = 0
-    data = reset(model, metadata, height=0.5)
-    wheel_dofs = [model.joint(n).dofadr[0] for n in metadata["active_joints"][-2:]]
-    data.qfrc_applied[wheel_dofs] = [-0.01, 0.01]
-    for _ in range(round(0.02 / model.opt.timestep)):
-        mujoco.mj_step(model, data)
-    forward_wheel_rates = data.qvel[wheel_dofs] * [-1, 1]
-    measurements.update(
-        airborne_forward_wheel_rates_rad_s=forward_wheel_rates.tolist(),
-        airborne_pitch_reaction_rad_s=float(data.qvel[4]),
-    )
-    checks["wheel_torque_and_pitch_sign"] = bool(
-        np.all(forward_wheel_rates > 0) and data.qvel[4] < 0
-    )
-
-    # Short support check uses only the existing hip PD/feedforward. The wheels
-    # are unactuated: this is a physics check, not a balance-controller test.
-    model.opt.gravity[:] = [0, 0, -9.81]
-    data = reset(model, metadata)
-    hip_q = [model.joint(n).qposadr[0] for n in metadata["active_joints"][:4]]
-    hip_v = [model.joint(n).dofadr[0] for n in metadata["active_joints"][:4]]
-    target = hip_targets(torch.tensor([0.08]))
-    peak_closure, peak_pitch, contacts, normal_forces = 0.0, 0.0, set(), []
-    for step in range(round(0.2 / model.opt.timestep)):
-        q = torch.tensor(data.qpos[hip_q], dtype=torch.float32)[None]
-        v = torch.tensor(data.qvel[hip_v], dtype=torch.float32)[None]
-        torque = hip_pd_torques(q, v, target, kp=2.0, kd=0.08, differential_kd=0.08)
-        torque += hip_support_torques(q, 6.482961259305951)
-        data.qfrc_applied[hip_v] = torque.clamp(-0.68, 0.68).numpy()[0]
-        mujoco.mj_step(model, data)
-        peak_closure = max(peak_closure, closure_error(model, data, metadata))
-        matrix = data.xmat[model.body("base_link").id].reshape(3, 3)
-        peak_pitch = max(peak_pitch, abs(np.arcsin(np.clip(-matrix[2, 0], -1, 1))))
-        total_normal = 0.0
-        for index, contact in enumerate(data.contact):
-            names = [model.geom(int(i)).name for i in (contact.geom1, contact.geom2)]
-            contacts.update(n for n in names if n != "floor")
-            force = np.empty(6)
-            mujoco.mj_contactForce(model, data, index, force)
-            total_normal += abs((contact.frame.reshape(3, 3).T @ force[:3])[2])
-        if step * model.opt.timestep > 0.15:
-            normal_forces.append(total_normal)
-    mean_support = float(np.mean(normal_forces))
-    measurements.update(
-        grounded_peak_closure_m=peak_closure,
-        grounded_peak_pitch_rad=float(peak_pitch),
-        grounded_final_root_height_m=float(data.qpos[2]),
-        grounded_contact_geoms=sorted(contacts),
-        grounded_mean_vertical_contact_force_n=mean_support,
-        robot_weight_n=float(model.body_mass.sum() * 9.81),
-    )
-    checks["grounded_short_support"] = (
-        peak_closure < 1e-5
-        and peak_pitch < 0.1
-        and contacts == {"L_lun_tread", "R_lun_tread"}
-        and data.qpos[2] > 0.1
-        and 0.7 < mean_support / measurements["robot_weight_n"] < 1.3
-    )
+    # Dynamic CPU probes were removed. Native-loop dynamics and reset checks
+    # now run through the CUDA-only check-backend workflow.
     return {
         "passed": bool(all(checks.values())),
         "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
         "checks": {name: bool(value) for name, value in checks.items()},
         "measurements": measurements,
-        "scope": "Source parity and 0.2 s actor-free physics only; policy transfer is not certified.",
+        "scope": "Static source/kinematic parity only; dynamic simulation uses the CUDA backend.",
     }
 
 

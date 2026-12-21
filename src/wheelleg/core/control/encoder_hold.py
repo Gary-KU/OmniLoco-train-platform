@@ -16,8 +16,9 @@ class EncoderHold:
         if (not all(math.isfinite(v) for v in
                     (baseline, position_kp, heading_kp, speed_limit, yaw_limit,
                      height_slope, turn_reference_scale))
-                or min(position_kp, heading_kp, speed_limit, yaw_limit, turn_reference_scale) <= 0):
-            raise ValueError("Encoder hold requires finite parameters and positive gains/limits")
+                or position_kp < 0
+                or min(heading_kp, speed_limit, yaw_limit, turn_reference_scale) <= 0):
+            raise ValueError("Encoder hold requires nonnegative position gain and positive heading gain/limits")
         self.odometry = PlanarWheelOdometry(n, device)
         self.gyro_heading = StationaryCalibratedGyroHeading(n, device, dt) if gyro_heading else None
         self.trim_heading = None
@@ -95,6 +96,8 @@ class EncoderHold:
         position_error = self.odometry.distance - self.position_reference
         heading_error = self.heading - self.heading_reference
         forward = self.height_slope * (commands[:, 3] - self.baseline).clamp_min(0.)
+        # A zero position gain explicitly disables this feedback path while
+        # retaining odometry, heading hold and height-dependent reference trim.
         forward -= self.position_kp * position_error * stopped
         # 转向参考标定仍走原斜坡和总修正限幅；验收始终对比用户原始目标。
         yaw = ((self.turn_reference_scale - 1.) * commands[:, 2]

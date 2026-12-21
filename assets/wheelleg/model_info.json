@@ -32,14 +32,21 @@
     "assets/wheelleg/meshes/base_link_collision_5.obj": "b0b2802de50db181c1be810d88fb59fd81593c74546be0e0bbd51e835ad6d64d",
     "assets/wheelleg/meshes/base_link_collision_6.obj": "e5a5a25e63c688ca7851f42edeed5616afe08c079e239604cfb80969deb74035",
     "assets/wheelleg/meshes/base_link_visual.obj": "65aae442243525e78123d0986bae33e9caaee25501a4de53864eabe12aadfabc",
-    "assets/wheelleg/urdf/Robot_Model.urdf": "a7193b2b1dce4eada91b1087f3bdb70c8f2ca75c9362ace6aabba2e0e4e927bb"
+    "assets/wheelleg/urdf/Robot_Model.urdf": "8bdca4e6b97f9bb5594cd683c9b03094a17dc516e42cc9f849bb42304161decc"
   },
   "runtime_adjustments": [
-    "User supplied output torque limits: each wheel peak 0.1 N m; each hip peak 0.68 N m for 2 seconds, continuous 0.32 N m. Cumulative per-episode overload budget; no cooling recovery assumed."
+    "Each wheel is limited to 0.10 N m in the existing simulation profile. Hardware ratings are listed separately below.",
+    "Each hip peak 0.68 N m for 2 seconds, continuous 0.32 N m. Cumulative per-episode overload budget; no cooling recovery assumed."
   ],
+  "wheel_output_ratings": {
+    "source": "User confirmation 2026-12-14, per wheel at axle output",
+    "wheel_continuous_nm": 0.10,
+    "wheel_peak_nm": 0.12,
+    "peak_duration_s": 10.0
+  },
   "total_mass_kg": 1.4537999999998,
   "base_com_m": [
-    -0.00350378936827,
+    -0.00180378936827,
     9.95467101582e-17,
     -0.00946859220219
   ]

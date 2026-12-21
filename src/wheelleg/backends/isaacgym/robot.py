@@ -59,7 +59,7 @@ class WheelLegRobot:
                  leg_length_range=DEFAULT_LEG_LENGTH_RANGE, tracking_penalties=False,
                  stability_rewards=False, support_rewards=False, observe_leg_lengths=False, command_resample_seconds=0.0,
                  linear_acceleration=0.0, yaw_acceleration=0.0,
-                 zero_command_fraction=0.2,
+                 zero_command_fraction=0.2, leg_length_rate=0.0,
                  initial_leg_length=None,
                  leg_control="torque", leg_kp=80.0, leg_kd=DEFAULT_LEG_KD,
                  leg_differential_kd=0.0,
@@ -98,7 +98,7 @@ class WheelLegRobot:
             raise ValueError("control_dt must be an integer multiple of physics_dt")
         if len(command) != 4 or not all(math.isfinite(float(x)) for x in command):
             raise ValueError("command must contain four finite values")
-        validate_command_limits(control_dt, linear_acceleration, yaw_acceleration)
+        validate_command_limits(control_dt, linear_acceleration, yaw_acceleration, leg_length_rate)
         if not math.isfinite(command_resample_seconds) or command_resample_seconds < 0:
             raise ValueError("command_resample_seconds must be finite and nonnegative")
         if not math.isfinite(zero_command_fraction) or not 0 <= zero_command_fraction <= 1:
@@ -188,6 +188,7 @@ class WheelLegRobot:
         self.command_resample_steps = max(1, int(round(command_resample_seconds / self.dt))) if command_resample_seconds > 0 else 0
         self.linear_acceleration = float(linear_acceleration)
         self.yaw_acceleration = float(yaw_acceleration)
+        self.leg_length_rate = float(leg_length_rate)
         self.zero_command_fraction = float(zero_command_fraction)
         self.initial_leg_length = None if initial_leg_length is None else float(initial_leg_length)
         self.leg_control, self.leg_kp, self.leg_kd = leg_control, float(leg_kp), float(leg_kd)
@@ -202,7 +203,7 @@ class WheelLegRobot:
         self.gym = gymapi.acquire_gym()
         self.sim = None
         self.viewer = None
-        with (ASSET_ROOT / "loop_constraints.json").open() as f:
+        with (ASSET_ROOT / "loop_constraints.json").open(encoding="utf-8") as f:
             self.metadata = json.load(f)
         self.asset_fingerprint = asset_fingerprint()
         try:
@@ -313,7 +314,20 @@ class WheelLegRobot:
         half_spacing = self.spacing / 2
         lower = gymapi.Vec3(-half_spacing, -half_spacing, 0.0)
         upper = gymapi.Vec3(half_spacing, half_spacing, 1.5 if self.spacing else 0.0)
+        dr = getattr(self, "common_config", {}).get("domain_randomization") or {}
+        dr_rng = np.random.default_rng(int(getattr(self.cfg, "seed", 42)) + 1009) if dr else None
         for i in range(self.num_envs):
+            dx = dy = dz = 0.0
+            mass_scale = 1.0
+            if dr and (i > 0 or dr.get("randomize_env0", False)):
+                if "base_com_x_range_m" in dr:
+                    dx = float(dr_rng.uniform(*dr["base_com_x_range_m"]))
+                if "base_com_y_range_m" in dr:
+                    dy = float(dr_rng.uniform(*dr["base_com_y_range_m"]))
+                if "base_com_z_range_m" in dr:
+                    dz = float(dr_rng.uniform(*dr["base_com_z_range_m"]))
+                if "base_mass_scale_range" in dr:
+                    mass_scale = float(dr_rng.uniform(*dr["base_mass_scale_range"]))
             if self.terrain_model is None:
                 env = self.gym.create_env(self.sim, lower, upper, side)
             else:
@@ -342,6 +356,23 @@ class WheelLegRobot:
                     for shape in shapes[span.start:span.start+span.count]:
                         shape.friction = self.wheel_friction
             self.gym.set_actor_rigid_shape_properties(env, actor, shapes)
+            if dr and (i > 0 or dr.get("randomize_env0", False)):
+                body_props = self.gym.get_actor_rigid_body_properties(env, actor)
+                base_prop = body_props[0]
+                base_prop.com.x += dx
+                base_prop.com.y += dy
+                base_prop.com.z += dz
+                if mass_scale != 1.0:
+                    base_prop.mass *= mass_scale
+                    base_prop.invMass = 1.0 / base_prop.mass if base_prop.mass > 0.0 else 0.0
+                    for attr in ("x", "y", "z"):
+                        vec = getattr(base_prop.inertia, attr)
+                        vec.x *= mass_scale
+                        vec.y *= mass_scale
+                        vec.z *= mass_scale
+                self.gym.set_actor_rigid_body_properties(env, actor, body_props, recomputeInertia=False)
+            if hasattr(self, '_configure_spatial_plant'):
+                self._configure_spatial_plant(i, env, actor)
             self.envs.append(env)
             self.actors.append(actor)
         self.gym.prepare_sim(self.sim)
@@ -595,13 +626,17 @@ class WheelLegRobot:
         """Task diagnostics captured before automatic physical resets."""
         return {}
 
+    def _clip_actions(self, actions):
+        """Default action/history clip; execution adapters may opt in explicitly."""
+        return actions.clamp(-100, 100)
+
     def step(self, actions):
         """执行一个控制周期，保留终止前诊断，并自动重置终止机器人。"""
         if self.closed:
             raise RuntimeError("Environment is closed")
         if actions.shape != (self.num_envs, self.num_actions) or not bool(torch.isfinite(actions).all()):
             raise ValueError("Actions must have shape (num_envs, 6) and be finite")
-        self.actions.copy_(actions.to(self.device).clamp(-100, 100))
+        self.actions.copy_(self._clip_actions(actions.to(self.device)))
         before_wheel_xy = (self.rb_states[:, self.wheel_indices, :2].mean(1).clone()
                            if self.terrain_model is not None else None)
         # 1. 动作 → 控制目标 → 多个物理子步（默认 50 Hz / 2 kHz）。
@@ -849,8 +884,7 @@ class WheelLegRobot:
             self.leg_length_range, fraction)
 
     def _advance_random_commands(self, dones):
-        if not self.random_commands or not (
-                self.command_resample_steps or self.linear_acceleration or self.yaw_acceleration):
+        if not self.random_commands:
             return 0
         survivors = ~dones
         resamples = 0
@@ -863,7 +897,7 @@ class WheelLegRobot:
                 self.command_age_steps[ids] = 0
                 resamples = len(ids)
         updated = slew_commands(self.commands, self.command_targets, self.dt,
-                                self.linear_acceleration, self.yaw_acceleration)
+                                self.linear_acceleration, self.yaw_acceleration, self.leg_length_rate)
         self.commands[survivors] = updated[survivors]
         self._refresh_command_observations()
         return resamples

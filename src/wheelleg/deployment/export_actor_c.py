@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 from wheelleg.core.control.rainforce import validate_checkpoint_action_contract
-from wheelleg.deployment.acceptance import validate_export_reports, write_controller_config
+from wheelleg.deployment.acceptance import validate_export_reports, write_controller_config, validate_feed_forward_export
 
 
 def main():
@@ -29,9 +29,22 @@ def main():
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--validation-report", type=Path, nargs="+", help="Require strict matching multi-seed simulation acceptance")
+    parser.add_argument('--simulation-only', action='store_true',
+                        help='Host evaluation of spatial policies only. Never authorizes firmware deployment.')
+    parser.add_argument('--safety',action='store_true',
+                        help='Include the independent C99 simulation interlock (40 rad/s profile)')
     args = parser.parse_args()
+    if args.safety and not args.simulation_only:
+        parser.error('--safety requires --simulation-only')
     source = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    sequence = source.get('training_config', {}).get('policy', {}).get('policy_class') == 'spatial_sequence_v1'
+    if not sequence:
+        validate_feed_forward_export(source)
+        if args.simulation_only:
+            parser.error('--simulation-only requires a complete spatial sequence policy')
     cfg = source["legged_gym_env_config"]
+    if cfg.get("rainforce", {}).get("wheel_slew_nm_s", .6) is None and not args.simulation_only:
+        raise ValueError("Disabled wheel slew is simulation-only")
     if (cfg.get("rainforce", {}).get("wheel_guard_rad_s", 10.) is None or
             (cfg.get("execution") and cfg["execution"].get("wheel_guard_rad_s") is None)):
         raise ValueError("Disabled wheel overspeed stop is a simulation-only profile; do not export for deployment")
@@ -42,6 +55,11 @@ def main():
     if source["training_config"]["policy"]["activation"].lower() != "elu":
         raise ValueError("C exporter currently supports ELU actors only")
     qualification = validate_export_reports(args.checkpoint, source, args.validation_report)
+    if sequence:
+        from wheelleg.deployment.sequence_c import export_sequence
+        if args.simulation_only and args.validation_report:
+            parser.error('A simulation-only export cannot claim deployment qualification')
+        return export_sequence(args, source, qualification)
     weights = source["model_state_dict"]
     indices = sorted(
         int(k.split(".")[1])

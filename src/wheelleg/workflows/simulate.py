@@ -20,7 +20,7 @@ if str(ROOT / "src") not in sys.path:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=["mujoco", "isaacgym"], default="mujoco")
+    parser.add_argument("--backend", choices=["mujoco", "mujoco_warp", "isaacgym"], default="isaacgym")
     parser.add_argument(
         "--robot",
         default="wheelleg",
@@ -31,7 +31,7 @@ def main():
         default="lqr",
         help="Classical controller name under configs/<robot>/ or JSON path (default: lqr)",
     )
-    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--num-envs", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--height", type=float, default=0.09)

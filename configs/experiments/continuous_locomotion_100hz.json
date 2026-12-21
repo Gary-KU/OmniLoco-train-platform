@@ -1,0 +1,363 @@
+{
+  "resolved": true,
+  "name": "continuous_locomotion_100hz",
+  "backend": "mujoco_warp",
+  "robot": "configs/wheelleg/robot.json",
+  "run": {
+    "height": 0.09,
+    "episode_seconds": 16,
+    "iterations": 200,
+    "rollout_steps": 128,
+    "learning_rate": 0.0003,
+    "seed": 42,
+    "num_envs": 96,
+    "device": "cuda:0"
+  },
+  "env": {
+    "seed": 42,
+    "sim": {
+      "dt": 0.0005,
+      "physics_solver": "pgs",
+      "physics_threads": 4
+    },
+    "env": {
+      "num_envs": 96,
+      "num_observations": 125,
+      "num_actions": 6,
+      "initial_leg_length": 0.09,
+      "balance_initial_com": true,
+      "fix_base": false,
+      "spacing": 1.5,
+      "episode_length_s": 16
+    },
+    "commands": {
+      "command": [
+        0.0,
+        0.0,
+        0.0,
+        0.09
+      ],
+      "random_commands": true,
+      "command_resample_seconds": 3.0,
+      "forward_speed_range": [
+        -1.0,
+        1.0
+      ],
+      "yaw_speed_range": [
+        -0.2,
+        0.2
+      ],
+      "leg_length_range": [
+        0.085,
+        0.095
+      ],
+      "leg_length_rate": 0.01,
+      "linear_acceleration": 1.5,
+      "yaw_acceleration": 2.0,
+      "motion_start_seconds": 0.0,
+      "linear_stop_deceleration": 2.5,
+      "reverse_stop_deceleration": 2.5,
+      "zero_command_fraction": 0.2
+    },
+    "control": {
+      "decimation": 20,
+      "leg_kp": 2.0,
+      "leg_kd": 0.08,
+      "leg_differential_kd": 0.08,
+      "leg_feedforward_force": 6.482961259305951,
+      "hip_target_scale": 0.2,
+      "sensor_pitch_guard_angle": 0.16,
+      "sensor_pitch_guard_kp": 0.0,
+      "sensor_pitch_rate_kd": 0.0,
+      "encoder_hold": false,
+      "encoder_hold_gyro_heading": true,
+      "encoder_hold_position_kp": 0.8,
+      "encoder_hold_heading_kp": 6.0,
+      "encoder_hold_speed_limit": 0.08,
+      "encoder_hold_yaw_limit": 0.2,
+      "encoder_hold_height_slope": -0.67,
+      "encoder_hold_turn_reference_scale": 1.12,
+      "policy_only_wheels": true,
+      "wheel_startup_ramp": false
+    },
+    "sensors": {
+      "schema": "mylegwheel_spatial_sequence_v1",
+      "history_frames": 5,
+      "delay_steps": 1,
+      "noise_std": [
+        0.006,
+        0.025,
+        0.025,
+        0.003,
+        0.003,
+        0.0008,
+        0.0008,
+        0.03,
+        0.03,
+        0.008,
+        0.008,
+        0.08,
+        0.08
+      ],
+      "bias_std": [
+        0.025,
+        0.015,
+        0.015,
+        0.01,
+        0.01,
+        0.0005,
+        0.0005,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.04,
+        0.04
+      ],
+      "sensor_scales": [
+        1.0,
+        0.5,
+        0.5,
+        1.0,
+        1.0,
+        5.0,
+        5.0,
+        0.05,
+        0.05,
+        5.0,
+        5.0,
+        0.05,
+        0.05
+      ],
+      "wheel_angle_noise_std": 0.001,
+      "wheel_angle_bias_std": 0.01,
+      "spatial_noise_std": [
+        0.006,
+        0.015,
+        0.002,
+        0.002,
+        0.002,
+        0.002,
+        0.02,
+        0.02,
+        0.02,
+        0.02
+      ],
+      "spatial_bias_std": [
+        0.025,
+        0.015,
+        0.002,
+        0.002,
+        0.002,
+        0.002,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "clip_observations": 100.0,
+      "measurement_model": "feedback_shared_spatial_v1",
+      "sample_period_s": 0.001,
+      "policy_period_s": 0.01,
+      "policy_delay_steps": 1,
+      "noise_draw_schedule": "policy_block_v1"
+    },
+    "domain_randomization": {
+      "base_com_x_range_m": [
+        -0.004,
+        0.004
+      ],
+      "base_com_y_range_m": [
+        -0.002,
+        0.002
+      ],
+      "base_com_z_range_m": [
+        -0.004,
+        0.004
+      ],
+      "base_mass_scale_range": [
+        0.92,
+        1.08
+      ],
+      "base_inertia_scale_range": [
+        0.9,
+        1.1
+      ],
+      "randomize_env0": true
+    },
+    "rainforce": {
+      "dt": 0.002,
+      "feedback_period_s": 0.001,
+      "state_period_s": 0.002,
+      "action_interface": "position_velocity_v1",
+      "hip_blend_s": 0.0,
+      "hip_target_length_m": 0.09,
+      "hip_position_scale_rad": 0.2,
+      "hip_kt_nm_a": 0.23,
+      "hip_iq_limit_a": 2.3,
+      "hip_iq_slew_a_s": 200.0,
+      "hip_damping_filter_s": 0.004,
+      "wheel_velocity_scale_rad_s": 10.0,
+      "wheel_velocity_kd_nm_s_rad": 0.01,
+      "wheel_kt_nm_a": 0.07643,
+      "wheel_ramp_s": 0.5,
+      "wheel_budget_start_nm": 0.003,
+      "wheel_budget_end_nm": 0.1,
+      "wheel_slew_nm_s": null,
+      "wheel_guard_rad_s": 40.0,
+      "neutral_policy_diff_gain": 0.15,
+      "neutral_speed_diff_gain": 0.003,
+      "neutral_diff_cap_nm": 0.012,
+      "allocation": "common_first",
+      "wheel_action_clip": 100.0,
+      "wheel_speed_filter_s": 0.006366197723675814
+    },
+    "balance_training": "standing_v1",
+    "locomotion_stationary_from_targets": true,
+    "fudan_velocity_tracking": true,
+    "motor_model": {
+      "hip_tau_s": 0.00067,
+      "wheel_tau_s": 0.00067
+    },
+    "simulation_can_sync_delay_s": 0.0,
+    "drive_velocity_reference": null,
+    "parking_pitch_trim": null,
+    "mujoco_warp": {
+      "execution_graph": true
+    },
+    "fresh_training_only": true,
+    "friction_randomization": {
+      "wheel_ground_friction": [
+        0.6,
+        1.4
+      ],
+      "wheel_frictionloss_nm": [
+        0.0,
+        0.006
+      ]
+    },
+    "execution_randomization": {
+      "kp_scale_range": [
+        0.95,
+        1.05
+      ],
+      "kd_scale_range": [
+        0.95,
+        1.05
+      ],
+      "motor_torque_scale_range": [
+        0.95,
+        1.05
+      ],
+      "hip_zero_offset_range_rad": [
+        -0.01,
+        0.01
+      ],
+      "randomize_env0": true
+    },
+    "action_regularization": {
+      "action_rate_weight": 0.04,
+      "action_smooth_weight": 0.02,
+      "smooth_wheels": true
+    },
+    "fudan_forward_tracking_width_m_s": 0.25,
+    "fudan_forward_tracking_weight": 4.0,
+    "fudan_forward_huber_weight": 1.8,
+    "release_signal_observation": false,
+    "continuous_curriculum": {
+      "speed_limits": [
+        0.3,
+        0.6,
+        1.0
+      ],
+      "duration_range_s": [
+        2.0,
+        4.0
+      ],
+      "reset_lengths_m": [
+        0.085,
+        0.09,
+        0.095
+      ],
+      "reset_pitch_deg": [
+        -5,
+        -2.5,
+        0,
+        2.5,
+        5
+      ],
+      "reset_speed_m_s": 0.05,
+      "push_delta_v_m_s": 0.08,
+      "push_interval_s": 4.0,
+      "min_segments_per_direction": 64,
+      "pass_fraction": 0.8
+    },
+    "zero_command_speed_weight": 0.4
+  },
+  "train": {
+    "policy": {
+      "actor_hidden_dims": [
+        128,
+        64,
+        32
+      ],
+      "critic_hidden_dims": [
+        256,
+        128,
+        64
+      ],
+      "activation": "elu",
+      "actor_output_scale": 0.01,
+      "init_noise_std": [
+        0.15,
+        0.15,
+        0.15,
+        0.15,
+        0.4,
+        0.4
+      ],
+      "policy_class": "spatial_sequence_v1",
+      "encoder_hidden_dims": [
+        128,
+        64
+      ],
+      "latent_dim": 3,
+      "num_critic_obs": 58,
+      "release_signal": false
+    },
+    "algorithm": {
+      "learning_rate": 0.0003,
+      "critic_learning_rate": null,
+      "max_learning_rate": 0.0003,
+      "clip_param": 0.2,
+      "num_learning_epochs": 5,
+      "num_mini_batches": 4,
+      "value_loss_coef": 1.0,
+      "entropy_coef": 0.01,
+      "gamma": 0.99,
+      "lam": 0.95,
+      "max_grad_norm": 1.0,
+      "use_clipped_value_loss": true,
+      "schedule": "adaptive",
+      "desired_kl": 0.005,
+      "max_actor_kl": null,
+      "extra_learning_rate": 0.001
+    },
+    "num_steps_per_env": 128,
+    "save_interval": 25
+  },
+  "acceptance": {
+    "name": "standing_strict_v1",
+    "default_duration_seconds": 80.0,
+    "default_settle_seconds": 7.0,
+    "min_scored_seconds": 70.0,
+    "drift_xy_max_m": 0.05,
+    "tilt_max_rad": 0.2,
+    "heading_max_rad": 0.1,
+    "closure_max_m": 0.001,
+    "vel_xy_rms_max_m_s": 0.02,
+    "yaw_rate_rms_max_rad_s": 0.06,
+    "leg_length_rms_max_m": 0.005,
+    "hip_iq_limit_a": 2.300001
+  }
+}

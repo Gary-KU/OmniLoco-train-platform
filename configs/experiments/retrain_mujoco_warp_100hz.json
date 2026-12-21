@@ -1,0 +1,77 @@
+{
+  "name": "retrain_mujoco_warp_100hz",
+  "description": "Fresh Actor/Critic on MuJoCo Warp CUDA: 100Hz policy, 500Hz execution, 1kHz feedback. No additional CAN transport offset: all six current targets latch together on each execution tick. First stage learns forward/reverse low-speed motion, parking transitions and leg-height changes; no old checkpoint is loaded. Actuator and filter values remain simulation assumptions pending hardware calibration.",
+  "controller": "rainforce",
+  "run": {
+    "height": 0.09,
+    "episode_seconds": 35.0,
+    "iterations": 8000,
+    "rollout_steps": 128,
+    "learning_rate": 0.0003,
+    "seed": 42,
+    "num_envs": 64,
+    "device": "cuda:0"
+  },
+  "overrides": {
+    "env": {
+      "control": {
+        "decimation": 20,
+        "encoder_hold_position_kp": 0.8
+      },
+      "commands": {
+        "random_commands": true,
+        "command": [0.0, 0.0, 0.0, 0.09],
+        "command_resample_seconds": 3.0,
+        "zero_command_fraction": 0.4,
+        "forward_speed_range": [-0.12, 0.12],
+        "yaw_speed_range": [0.0, 0.0],
+        "leg_length_range": [0.085, 0.095],
+        "linear_acceleration": 0.6,
+        "yaw_acceleration": 2.0,
+        "leg_length_rate": 0.01
+      },
+      "locomotion_stationary_from_targets": true,
+      "rainforce": {
+        "wheel_action_clip": null,
+        "wheel_guard_rad_s": null,
+        "wheel_speed_filter_s": 0.006366197723675814
+      },
+      "motor_model": {
+        "hip_tau_s": 0.00067,
+        "wheel_tau_s": 0.00067
+      },
+      "simulation_can_sync_delay_s": 0.0,
+      "drive_velocity_reference": null,
+      "parking_pitch_trim": {
+        "kp": 0.5,
+        "ki": 0.1,
+        "kd": 0.2,
+        "limit": 0.05236,
+        "rate": 0.035,
+        "velocity_filter_s": 0.03,
+        "velocity_source": "kinematic",
+        "capture_on_drive": true,
+        "start_s": 0.2,
+        "drive_velocity_ki": 0.0
+      },
+      "mujoco_warp": {
+        "execution_graph": true
+      }
+    },
+    "train": {
+      "policy": {
+        "actor_output_scale": 0.01,
+        "init_noise_std": [0.15, 0.15, 0.15, 0.15, 0.4, 0.4]
+      },
+      "algorithm": {
+        "critic_learning_rate": 0.0003,
+        "max_actor_kl": 0.02,
+        "gamma": 0.999,
+        "lam": 0.995,
+        "value_loss_coef": 0.1,
+        "desired_kl": 0.01
+      },
+      "save_interval": 25
+    }
+  }
+}

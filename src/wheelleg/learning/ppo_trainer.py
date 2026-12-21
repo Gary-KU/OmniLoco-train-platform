@@ -8,10 +8,45 @@ import time
 import torch
 
 from .policy import make_policy
-from wheelleg.learning.helpers import scalar, viewer_is_closed
+from wheelleg.learning.helpers import viewer_is_closed
 from wheelleg.learning.checkpoints import validate_model_fingerprint
 
 from rsl_rl.algorithms import PPO
+
+
+class RolloutStatistics:
+    """Accumulate diagnostics on the training device; transfer once per rollout.
+
+    These tensors never enter PPO losses or environment state. Float64 retains
+    the previous Python accumulator precision, including weighted episode means.
+    """
+
+    def __init__(self, device, dt):
+        self.values = torch.zeros(6, device=device, dtype=torch.float64)
+        self.dt = dt
+
+    def update(self, rewards, dones, infos):
+        count = dones.count_nonzero()
+        self.values[0].add_(rewards.mean())
+        self.values[1].add_(count)
+        episode = infos.get("episode", {})
+        if "length" in episode and "reward" in episode:
+            self.values[2].add_(count)
+            # Match helpers.scalar: tensor diagnostics are float32 max-reduced.
+            for index, key, factor in ((3, "length", self.dt), (4, "reward", 1.0)):
+                value = episode[key]
+                if isinstance(value, torch.Tensor):
+                    value = value.detach().float().amax().to(torch.float64)
+                else:
+                    value = torch.as_tensor(value, device=self.values.device, dtype=torch.float64)
+                self.values[index].add_(value * factor * count)
+        timeout = infos.get("time_outs")
+        if timeout is not None:
+            self.values[5].add_(timeout.sum())
+
+    def result(self):
+        reward, resets, completed, duration, returns, timeouts = self.values.cpu().tolist()
+        return reward, int(resets), int(completed), duration, returns, int(timeouts)
 
 
 class PPOTrainer:
@@ -47,8 +82,12 @@ class PPOTrainer:
         self.iteration = 0
         self.total_steps = 0
         self.total_time = 0.0
+        critic_size = getattr(env, "num_privileged_obs", None) or env.num_obs
+        if self.config["policy"].get("policy_class") == "spatial_sequence_v1":
+            self.config["policy"]["num_critic_obs"] = critic_size
         self.policy = make_policy(
-            env.num_obs, env.num_actions, self.device, self.config["policy"]
+            env.num_obs, env.num_actions, self.device, self.config["policy"],
+            num_critic_obs=critic_size,
         )
         self.algorithm = PPO(
             self.policy, device=self.device, **self.config["algorithm"]
@@ -58,7 +97,7 @@ class PPOTrainer:
             env.num_envs,
             self.config["num_steps_per_env"],
             [env.num_obs],
-            [env.num_obs],
+            [critic_size],
             [env.num_obs],
             [env.num_actions],
         )
@@ -76,6 +115,13 @@ class PPOTrainer:
                 self.algorithm.max_learning_rate,
             )
             self.algorithm.set_learning_rate(self.algorithm.learning_rate)
+            if self.algorithm.max_actor_kl is not None and self.algorithm.critic_learning_rate is None:
+                # A rejected Actor step can leave the critic at its previous rate.
+                self.algorithm.optimizer.param_groups[1]["lr"] = state["optimizer_state_dict"]["param_groups"][1]["lr"]
+            if self.algorithm.extra_optimizer is not None:
+                if "encoder_optimizer_state_dict" not in state:
+                    raise ValueError("Sequence resume requires its encoder optimizer state")
+                self.algorithm.extra_optimizer.load_state_dict(state["encoder_optimizer_state_dict"])
         self.iteration = int(state.get("iter", 0))
         self.total_steps = int(state.get("total_steps", 0))
         # Warm-start tools record provenance beside the four training settings.
@@ -105,6 +151,8 @@ class PPOTrainer:
             "infos": infos,
             "asset_fingerprint": getattr(self.env, "asset_fingerprint", None),
         }
+        if self.algorithm.extra_optimizer is not None:
+            state["encoder_optimizer_state_dict"] = self.algorithm.extra_optimizer.state_dict()
         task_metadata = getattr(
             getattr(self, "metrics_collector", None), "checkpoint_metadata", None
         )
@@ -136,7 +184,9 @@ class PPOTrainer:
             (self.log_dir / "config.json").write_text(
                 json.dumps(config, indent=2) + "\n"
             )
-        observations, _ = self.env.reset() if reset_env else self.env.get_observations()
+        observations, critic_observations = self.env.reset() if reset_env else self.env.get_observations()
+        if critic_observations is None:
+            critic_observations = observations
         if init_at_random_ep_len:
             self.env.episode_length_buf.copy_(
                 torch.randint_like(
@@ -151,17 +201,16 @@ class PPOTrainer:
         try:
             for _ in range(num_iterations):
                 started = time.perf_counter()
-                reward_sum = 0.0
-                resets = 0
-                completed_episodes = 0
-                completed_duration = 0.0
-                completed_return = 0.0
-                timeouts = 0
+                statistics = RolloutStatistics(self.device, getattr(self.env, "dt", 1.0))
                 if self.metrics_collector is not None:
                     self.metrics_collector.reset()
                 # 采样阶段不反向传播；PPO 保存本轮轨迹，统一在后面更新。
                 with torch.inference_mode():
-                    for _ in range(self.config["num_steps_per_env"]):
+                    protection = getattr(self.algorithm, 'teacher_protection', None)
+                    for tick in range(self.config["num_steps_per_env"]):
+                        if protection is not None:
+                            protection.labels[tick].copy_(protection.classify(
+                                self.env.scenario_coverage, self.env.targets))
                         if viewer_is_closed(self.env):
                             if self.log_dir is not None:
                                 self.save(
@@ -173,16 +222,21 @@ class PPOTrainer:
                             return
                         # PPO clones observations before env.step mutates its buffers.
                         actions = self.algorithm.act(
-                            observations, observations, observations
+                            observations, observations, critic_observations
                         )
-                        observations, _, rewards, dones, infos = self.env.step(actions)
+                        observations, critic_observations, rewards, dones, infos = self.env.step(actions)
+                        if critic_observations is None:
+                            critic_observations = observations
                         if self.metrics_collector is not None:
                             self.metrics_collector.update(
                                 observations, rewards, dones, infos
                             )
-                        if (
-                            not torch.isfinite(observations).all()
-                            or not torch.isfinite(rewards).all()
+                        # Preserve immediate failure detection with one host read,
+                        # rather than one synchronization per checked tensor.
+                        if not (
+                            torch.isfinite(observations).all()
+                            & torch.isfinite(critic_observations).all()
+                            & torch.isfinite(rewards).all()
                         ):
                             raise RuntimeError(
                                 "Non-finite observation/reward during PPO rollout"
@@ -190,29 +244,19 @@ class PPOTrainer:
                         self.algorithm.process_env_step(
                             rewards, dones, infos, observations
                         )
-                        reward_sum += rewards.mean().item()
-                        resets += dones.count_nonzero().item()
-                        episode = infos.get("episode", {})
-                        if "length" in episode and "reward" in episode:
-                            count = int(dones.count_nonzero().item())
-                            completed_episodes += count
-                            completed_duration += (
-                                scalar(episode["length"])
-                                * getattr(self.env, "dt", 1.0)
-                                * count
-                            )
-                            completed_return += scalar(episode["reward"]) * count
-                        timeouts += int(
-                            infos.get("time_outs", torch.zeros(1)).sum().item()
-                        )
-                    self.algorithm.compute_returns(observations)
+                        statistics.update(rewards, dones, infos)
+                    self.algorithm.compute_returns(critic_observations)
                 # 采样结束后统一反向传播；这一段才更新策略和价值网络。
-                value_loss, policy_loss, kl, _ = self.algorithm.update()
-                if not all(
+                if protection is not None:
+                    protection.prepare(self.algorithm.storage.observations)
+                value_loss, policy_loss, kl, extra_loss = self.algorithm.update()
+                if not torch.stack([
                     torch.isfinite(parameter).all()
                     for parameter in self.policy.parameters()
-                ):
+                ]).all():
                     raise RuntimeError("Non-finite policy parameter after PPO update")
+                (reward_sum, resets, completed_episodes, completed_duration,
+                 completed_return, timeouts) = statistics.result()
                 self.iteration += 1
                 self.total_steps += self.env.num_envs * self.config["num_steps_per_env"]
                 elapsed = time.perf_counter() - started
@@ -224,12 +268,29 @@ class PPOTrainer:
                     "Episode/timeouts": timeouts,
                     "Loss/value": value_loss,
                     "Loss/surrogate": policy_loss,
+                    "Loss/velocity_estimator": extra_loss,
                     "Policy/kl": kl,
                     "Policy/learning_rate": self.algorithm.learning_rate,
                     "Perf/environment_steps_per_second": self.env.num_envs
                     * self.config["num_steps_per_env"]
                     / max(elapsed, 1.0e-9),
                 }
+                if protection is not None:
+                    metrics.update({'Teacher/' + k: v for k, v in protection.summary().items()})
+                for name, value in getattr(self.algorithm, "last_gradient_stats", {}).items():
+                    metrics["Gradient/" + name] = value
+                for name, value in (getattr(self.algorithm, 'last_policy_stats', None) or {}).items():
+                    metrics['Policy/' + name] = value
+                guard_stats = getattr(self.algorithm, "last_update_guard_stats", None)
+                if guard_stats is not None:
+                    # Keep default metrics unchanged and TensorBoard values scalar.
+                    for name, value in guard_stats.items():
+                        if isinstance(value, (int, float)):
+                            metrics["ActorGuard/" + name] = int(value) if isinstance(value, bool) else value
+                    reason = guard_stats.get("rejection_reason")
+                    metrics["ActorGuard/rejected_max_actor_kl"] = int(reason == "max_actor_kl")
+                    metrics["ActorGuard/rejected_invalid_distribution"] = int(
+                        reason == "nonfinite_or_invalid_distribution")
                 if self.metrics_collector is not None:
                     metrics.update(
                         self.metrics_collector.compute(self.config["num_steps_per_env"])
@@ -256,6 +317,8 @@ class PPOTrainer:
                     (self.log_dir / "progress.json").write_text(
                         json.dumps(iteration_metrics[-1], indent=2) + "\n"
                     )
+                    with (self.log_dir / 'metrics.jsonl').open('a') as stream:
+                        stream.write(json.dumps(iteration_metrics[-1]) + '\n')
                 console_summary = getattr(
                     self.metrics_collector, "console_summary", None
                 )
@@ -286,7 +349,9 @@ class PPOTrainer:
                     assessment_metrics = assessment(self.policy, self.iteration)
                     if assessment_metrics is not None:
                         # Assessment resets the simulation; no test transition enters PPO.
-                        observations, _ = self.env.get_observations()
+                        observations, critic_observations = self.env.get_observations()
+                        if critic_observations is None:
+                            critic_observations = observations
                         iteration_metrics[-1].update(assessment_metrics)
                         if self.log_dir is not None:
                             (self.log_dir / "progress.json").write_text(

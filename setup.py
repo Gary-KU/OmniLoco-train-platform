@@ -8,5 +8,6 @@ setup(
     python_requires=">=3.8",
     package_dir={"": "src"},
     packages=find_packages(where="src", include=["wheelleg*"]),
+    package_data={"wheelleg.deployment": ["drive_locks.c", "drive_locks.h"]},
     description="Five-bar wheel-legged robot RL for Isaac Gym and MuJoCo",
 )

@@ -1,0 +1,99 @@
+{
+  "hip_vel": 0.0001,
+  "length_rate": 0.08,
+  "flat": 0.5,
+  "leg_m": [
+    0.085,
+    0.105
+  ],
+  "first_speed_abs": [
+    0.25,
+    0.8
+  ],
+  "edge_m": [
+    0.22,
+    0.22
+  ],
+  "iterations": 200,
+  "rollout": 32,
+  "warm_start": 3255,
+  "stage2": [
+    [
+      5,
+      10
+    ],
+    [
+      15,
+      30
+    ]
+  ],
+  "yaw_weight": 0.08,
+  "yaw_deg": 35,
+  "yaw_tail_weight": 0.2,
+  "yaw_deadband": 0.1,
+  "leg_difference_weight": 0.10,
+  "leg_difference_scale_m": 0.005,
+  "leg_difference_cap": 0.18,
+  "spin_fraction": 0.20,
+  "straight_fraction": 0.32,
+  "yaw_max": 1.8,
+  "roll_weight": 0.15,
+  "rate_weight": 0.01,
+  "roll_threshold": 0.04,
+  "blocked_up_fraction": 0.0,
+  "turn_threshold": 0.05,
+  "turn_w_yaw": 0.65,
+  "turn_sigma_yaw": 0.25,
+  "skew_deg": 25,
+  "critic_only": 5,
+  "straight_roll": 4.0,
+  "straight_hip": 0.25,
+  "straight_wheel": 0.12,
+  "straight_yaw": 0.25,
+  "mirror_hip": 2.0,
+  "mirror_wheel": 1.0,
+  "mirror_encoder": 1.0,
+  "vel_kick_weight": 0.0,
+  "vel_kick_max_dmu_020": 0.42,
+  "course_speeds": [
+    0.25,
+    0.45
+  ],
+  "rise_mm": [
+    5,
+    10
+  ],
+  "drop_mm": [
+    20,
+    30,
+    40
+  ],
+  "angle_deg": [
+    0,
+    -25,
+    25
+  ],
+  "extended_fraction": 0.3333333333333333,
+  "solo": 0.34375,
+  "paired": 0.15625,
+  "profile": {
+    "wheel_soft_limit_start_rad_s": 30.0,
+    "wheel_soft_limit_end_rad_s": 36.0
+  },
+  "bend_weight": 0.10,
+  "landing_pitch_weight": 1.6,
+  "landing_rate_weight": 0.008,
+  "cushion_cap": 0.35,
+  "landing_s": 0.25,
+  "angle_weights": [
+    0.7,
+    0.15,
+    0.15
+  ],
+  "drop_weights": [
+    0.4,
+    0.4,
+    0.2
+  ],
+  "landing_knee": 0.12
+}

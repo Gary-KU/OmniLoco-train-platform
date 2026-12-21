@@ -7,17 +7,50 @@ import torch
 from rsl_rl.modules import ActorCritic
 
 
-def make_policy(num_obs, num_actions, device, policy_config):
+def configure_initial_exploration_std(policy, values, *, resume_values=None, full_resume=False):
+    """Set an explicit sampling distribution without changing deterministic actions.
+
+    A matching full resume retains the learned standard deviation. A new recipe
+    can explicitly reinitialize it while preserving Actor/Critic weights.
+    """
+    if values is None:
+        return False
+    if (not isinstance(values, (list, tuple)) or len(values) != policy.std.numel()
+            or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                   or not math.isfinite(v) or v <= 0 for v in values)):
+        raise ValueError("Initial exploration std requires one finite positive number per action")
+    value = policy.std.new_tensor(values)
+    if not bool(torch.isfinite(value).all() & (value > 0).all()):
+        raise ValueError("Initial exploration std must remain finite and positive in the policy dtype")
+    if full_resume and resume_values is not None and list(values) == list(resume_values):
+        return False
+    with torch.no_grad():
+        policy.std.copy_(value)
+    return True
+
+
+def make_policy(num_obs, num_actions, device, policy_config, *, num_critic_obs=None):
     """Construct a policy from caller-owned architecture and exploration settings."""
     if policy_config is None:
         raise ValueError("Provide an explicit policy configuration")
     config = deepcopy(policy_config)
+    policy_class = config.pop("policy_class", "feed_forward")
+    configured_critic_obs = config.pop("num_critic_obs", num_critic_obs)
+    if num_critic_obs is not None and configured_critic_obs != num_critic_obs:
+        raise ValueError("Configured Critic dimensions disagree with the environment schema")
+    critic_obs = num_obs if configured_critic_obs is None else configured_critic_obs
     output_scale = config.pop("actor_output_scale", None)
     if output_scale is not None and (
         not math.isfinite(output_scale) or not 0 < output_scale <= 1
     ):
         raise ValueError("actor_output_scale must be finite and in (0, 1]")
-    policy = ActorCritic(num_obs, num_obs, num_actions, **config).to(device)
+    if policy_class == "spatial_sequence_v1":
+        from .sequence_policy import SpatialSequenceActorCritic
+        policy = SpatialSequenceActorCritic(num_obs, critic_obs, num_actions, **config).to(device)
+    elif policy_class == "feed_forward":
+        policy = ActorCritic(num_obs, critic_obs, num_actions, **config).to(device)
+    else:
+        raise ValueError("Unknown policy_class: " + str(policy_class))
     if output_scale is not None:
         # Opt-in only: preserve legacy initialization and loaded checkpoints.
         # A small initial mean avoids a random torque bias at the first reset.

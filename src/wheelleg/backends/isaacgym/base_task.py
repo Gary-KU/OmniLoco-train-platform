@@ -39,6 +39,7 @@ CONFIG_SECTIONS = {
         "linear_acceleration",
         "yaw_acceleration",
         "zero_command_fraction",
+        "leg_length_rate",
     ),
     "observations": ("observe_leg_lengths", "observe_terrain"),
     "asset": ("wheel_friction",),

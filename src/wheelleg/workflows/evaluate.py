@@ -15,7 +15,7 @@ from wheelleg.config import load_acceptance_config
 from wheelleg.core.rewards.model_response import motor_model_for_trial, apply_trial_damping
 
 
-def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device='cpu',settle_seconds=7.,
+def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device='cuda:0',settle_seconds=7.,
              heading_kp=0.,trace_heading=False,prearm_gyro_seconds=0.,heading_trim_cap_nm=.003,
              pitch_rate_kd=None, match_startup_height=False, trace_forward=False, position_kp=None,
              pitch_hold=None, position_to_pitch=None, forward_drift_goal_m=None,
@@ -26,8 +26,8 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
              viewer=False):
     if not math.isfinite(seconds) or seconds<=0 or not 0<=settle_seconds<seconds or num_envs<1 or not .08<=height<=.10:
         raise ValueError('Require positive duration/count,8–10cm height and0<=settle<duration')
-    if viewer and backend!='mujoco':
-        raise ValueError('The interactive viewer requires the MuJoCo backend')
+    if viewer:
+        raise NotImplementedError('The old CPU viewer was removed; GPU evaluation is headless')
     if can_sync_delay_s is not None and (ideal_can or not math.isfinite(can_sync_delay_s) or can_sync_delay_s<0):
         raise ValueError('Synchronized CAN delay must be finite, nonnegative and independent of --ideal-can')
     if policy_period_ms is not None and (not math.isfinite(policy_period_ms) or policy_period_ms <= 0):
@@ -139,7 +139,8 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
         sampler=env.sensor_sampler if backend=='isaacgym' else env.sensor
         yaw_samples=sampler.simulated_stationary_yaw_samples(round(prearm_gyro_seconds/env.dt),seed+8031)
         env.hold.calibrate_trim_heading_at_rest(yaw_samples)
-    policy=make_policy(132,6,device,state['training_config']['policy'])
+    critic_size=getattr(env,'num_privileged_obs',None) or env.num_obs
+    policy=make_policy(env.num_obs,6,device,state['training_config']['policy'],num_critic_obs=critic_size)
     policy.load_state_dict(state['model_state_dict']);policy.eval()
     dev=env.device
     peak=torch.zeros(num_envs,6,device=dev)
@@ -377,7 +378,7 @@ def evaluate(backend,checkpoint,seconds=80.,height=.09,seed=42,num_envs=4,device
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--backend',choices=['isaacgym','mujoco'],required=True)
+    p.add_argument('--backend',choices=['isaacgym','mujoco','mujoco_warp'],required=True)
     p.add_argument('--checkpoint',type=Path,required=True)
     p.add_argument('--device')
     p.add_argument('--seconds',type=float,default=80.)
@@ -429,7 +430,7 @@ def main():
     for height in a.heights:
         for seed in a.seeds:
             r=evaluate(a.backend,a.checkpoint,a.seconds,height,seed,a.num_envs,
-                a.device or ('cuda:0' if a.backend=='isaacgym' else 'cpu'),a.settle_seconds,
+                a.device or 'cuda:0',a.settle_seconds,
                 a.heading_kp,a.trace_heading,a.prearm_gyro_seconds,a.heading_trim_cap,
                 a.pitch_rate_kd,a.match_startup_height,a.trace_forward,a.position_kp,a.pitch_hold,a.position_to_pitch,
                 a.forward_drift_goal_m,a.hip_handover_s,a.stationary_pitch_ramp_s,a.stationary_pitch_lead_s,
