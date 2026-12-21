@@ -13,6 +13,30 @@ from wheelleg.config import standing_config
 
 
 class StationaryHeadingTest(unittest.TestCase):
+    def test_zero_position_gain_keeps_odometry_heading_and_height_trim(self):
+        hold = EncoderHold(2, 'cpu', .09, 0., 6., .08, .2, -.67)
+        hold.available[:] = True
+        hold.odometry.distance[:] = torch.tensor([.04, -.05])
+        hold.odometry.yaw[:] = torch.tensor([.01, -.02])
+        commands = torch.zeros(2, 4)
+        commands[:, 3] = .09
+        forward, yaw = hold.corrections(commands, commands)
+        torch.testing.assert_close(forward, torch.zeros(2), rtol=0, atol=0)
+        torch.testing.assert_close(yaw, torch.tensor([-.06, .12]))
+        torch.testing.assert_close(hold.position_error_m(), torch.tensor([.04, -.05]))
+        commands[:, 3] = .10
+        forward, _ = hold.corrections(commands, commands)
+        torch.testing.assert_close(forward, torch.full((2,), -.0067), atol=1e-7, rtol=0)
+        hold.reset(torch.tensor([0]))
+        self.assertEqual(float(hold.odometry.distance[0]), 0.)
+        self.assertAlmostEqual(float(hold.odometry.distance[1]), -.05)
+        self.assertTrue(bool(hold.available[1]))
+
+    def test_negative_position_gain_is_rejected(self):
+        for gain in (-.01, float('nan'), float('inf')):
+            with self.subTest(gain=gain), self.assertRaises(ValueError):
+                EncoderHold(1, 'cpu', .09, gain, 6., .08, .2, -.67)
+
     def test_prearm_heading_observes_slip_at_very_low_wheel_speed(self):
         dt = .002
         old = StationaryCalibratedGyroHeading(1, "cpu", dt)

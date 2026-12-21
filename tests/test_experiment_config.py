@@ -1,6 +1,7 @@
 """Tests for layered config composition, dotted overrides, and run snapshots."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -112,11 +113,10 @@ class ExperimentConfigTest(unittest.TestCase):
         self.assertAlmostEqual(acc["tilt_max_rad"], 0.2)
         self.assertAlmostEqual(acc["min_scored_seconds"], 70.0)
 
-    def test_end_to_end_experiment_snapshot_and_direct_pd_eval(self):
-        try:
-            import mujoco  # noqa: F401
-        except ImportError:
-            self.skipTest("mujoco not installed in this Python interpreter")
+    @unittest.skipUnless(os.environ.get("WHEELLEG_RUN_GPU_INTEGRATION") == "1",
+        "Set WHEELLEG_RUN_GPU_INTEGRATION=1 for the exclusive-GPU train/eval pipeline test")
+    def test_end_to_end_experiment_snapshot_and_rainforce_gpu_eval(self):
+        # A pipeline check only: 1 PPO update and 0.1 s evaluation do not qualify control.
         with tempfile.TemporaryDirectory() as tmp:
             log_root = Path(tmp) / "runs"
             report_path = Path(tmp) / "eval.json"
@@ -130,9 +130,11 @@ class ExperimentConfigTest(unittest.TestCase):
                     sys.executable,
                     str(ROOT / "src/wheelleg/workflows/train.py"),
                     "--backend",
-                    "mujoco",
+                    "mujoco_warp",
+                    "--device",
+                    "cuda:0",
                     "--experiment",
-                    "balance_direct_pd",
+                    "balance_rainforce",
                     "--num-envs",
                     "2",
                     "--iterations",
@@ -143,6 +145,8 @@ class ExperimentConfigTest(unittest.TestCase):
                     "2.0",
                     "--override",
                     "env.control.leg_kd=0.05",
+                    "--override",
+                    "env.control.decimation=20",
                     "--log-root",
                     str(log_root),
                 ],
@@ -155,20 +159,26 @@ class ExperimentConfigTest(unittest.TestCase):
             run_dirs = [p for p in log_root.iterdir() if p.is_dir()]
             self.assertEqual(len(run_dirs), 1)
             snapshot = run_dirs[0] / "resolved_config.json"
-            checkpoint = run_dirs[0] / "model_0.pt"
+            checkpoint = run_dirs[0] / "model_1.pt"
             self.assertTrue(snapshot.is_file())
             self.assertTrue(checkpoint.is_file())
+            self.assertTrue((run_dirs[0] / "model_0.pt").is_file())
             snap_data = json.loads(snapshot.read_text())
-            self.assertEqual(snap_data["name"], "balance_direct_pd")
+            self.assertEqual(snap_data["name"], "balance_rainforce")
             self.assertAlmostEqual(snap_data["env"]["control"]["leg_kd"], 0.05)
+            self.assertEqual(snap_data["env"]["control"]["decimation"], 20)
+            progress = json.loads((run_dirs[0] / "progress.json").read_text())
+            self.assertEqual(progress["iteration"], 1)
 
-            # Evaluate the saved direct_pd checkpoint with custom acceptance thresholds.
+            # Evaluate the completed update with custom thresholds; no control-pass assertion.
             eval_res = subprocess.run(
                 [
                     sys.executable,
                     str(ROOT / "src/wheelleg/workflows/evaluate.py"),
                     "--backend",
-                    "mujoco",
+                    "mujoco_warp",
+                    "--device",
+                    "cuda:0",
                     "--checkpoint",
                     str(checkpoint),
                     "--seconds",

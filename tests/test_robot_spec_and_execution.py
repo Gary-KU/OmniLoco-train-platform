@@ -170,90 +170,104 @@ class RobotSpecAndExecutionTest(unittest.TestCase):
         self.assertLessEqual(float(torque[1, :4].abs().max()), custom.hip_continuous_nm + 1e-6)
         self.assertLessEqual(float(torque[:, 4:].abs().max()), custom.wheel_peak_nm + 1e-6)
 
-    def test_mujoco_backend_runs_with_direct_pd_controller(self):
-        try:
-            import mujoco  # noqa: F401
-        except ImportError:
-            self.skipTest("mujoco not installed in this Python interpreter")
+    def test_mujoco_gpu_rejects_direct_pd_before_constructing_physics(self):
+        from unittest.mock import patch
         from wheelleg.backends import make_environment
 
         cfg = standing_config(height=0.09, controller="direct_pd")
-        env = make_environment("mujoco", cfg, num_envs=2, seed=42, device="cpu", episode_seconds=4)
-        try:
-            self.assertIsInstance(env.execution, DirectPDExecution)
-            actions = torch.zeros(2, 6)
-            for _ in range(5):
-                obs, _, reward, done, info = env.step(actions)
-            self.assertEqual(obs.shape, (2, 132))
-            self.assertTrue(bool(torch.isfinite(obs).all()))
-            self.assertTrue(bool(torch.isfinite(reward).all()))
-            self.assertIn("balance", info)
-        finally:
-            env.close()
+        with patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+            for backend in ("mujoco", "mujoco_warp"):
+                with self.subTest(backend=backend):
+                    with self.assertRaisesRegex(NotImplementedError, "Rainforce execution chain"):
+                        make_environment(backend, cfg, 2, 42, "cuda:0", 4)
+            physics.assert_not_called()
 
     def test_mujoco_friction_randomization_resamples_only_reset_environment(self):
-        try:
-            import mujoco
-        except ImportError:
-            self.skipTest("mujoco not installed")
-        from wheelleg.backends import make_environment
+        # Host MJModel metadata only: no MjData, contact solve or physics step.
+        # This covers parameter sampling/upload requests, not contact friction.
+        from copy import copy
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        import mujoco
+        import numpy as np
+        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
-        cfg = standing_config(.09)
-        cfg["friction_randomization"] = {
+        ranges = {
             "wheel_frictionloss_nm": [0.001, 0.006],
             "wheel_ground_friction": [0.4, 0.8],
         }
-        env = make_environment("mujoco", cfg, 2, 17, "cpu", 2)
-        replay = make_environment("mujoco", cfg, 2, 17, "cpu", 2)
-        try:
+        xml = """<mujoco><worldbody>
+          <geom name="floor" type="plane" size="1 1 .1"/>
+          <body name="base" pos="0 0 .1"><freejoint/>
+            <geom type="box" size=".03 .03 .03" mass="1"/>
+            <body name="left_wheel" pos="0 .1 -.05">
+              <joint name="left_joint" type="hinge" axis="0 1 0"/>
+              <geom type="cylinder" size=".03 .01" mass=".1"/>
+            </body>
+            <body name="right_wheel" pos="0 -.1 -.05">
+              <joint name="right_joint" type="hinge" axis="0 1 0"/>
+              <geom type="cylinder" size=".03 .01" mass=".1"/>
+            </body>
+          </body></worldbody></mujoco>"""
+
+        def host_fixture():
+            env = MujocoWarpWheelLeg.__new__(MujocoWarpWheelLeg)
+            env.seed, env.device, env.num_envs = 17, "cpu", 2
+            env.config = {"friction_randomization": ranges}
+            env.model = mujoco.MjModel.from_xml_string(xml)
+            env.models = [env.model, copy(env.model)]
+            env.base = env.model.body("base").id
+            env.robot = SimpleNamespace(wheel_bodies=("left_wheel", "right_wheel"))
+            env.vi = np.array([0, 0, 0, 0, env.model.joint("left_joint").dofadr[0],
+                env.model.joint("right_joint").dofadr[0]])
+            env.physics = SimpleNamespace(sync_models=Mock())
+            env._configure_model_randomization()
+            env._randomize_models(torch.tensor([0, 1]))
+            return env
+
+        forbidden = AssertionError("Host metadata test must not simulate")
+        with patch.object(mujoco, "mj_step", side_effect=forbidden), \
+                patch.object(mujoco, "mj_forward", side_effect=forbidden), \
+                patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+            env, replay = host_fixture(), host_fixture()
             before = env.sampled_friction()
             self.assertEqual(before, replay.sampled_friction())
             self.assertIsNot(env.models[0], env.models[1])
             self.assertNotEqual(*before["wheel_frictionloss_nm"])
             self.assertNotEqual(*before["wheel_ground_friction"])
             self.assertNotEqual(*before["wheel_frictionloss_nm"][0])
-            env.reset_ids(torch.tensor([0]))
+            for row in before["wheel_frictionloss_nm"]:
+                self.assertTrue(all(0.001 <= value <= 0.006 for value in row))
+            self.assertTrue(all(0.4 <= value <= 0.8 for value in before["wheel_ground_friction"]))
+            torch.testing.assert_close(env.physics.sync_models.call_args[0][0], torch.tensor([0, 1]))
+            self.assertEqual(env.physics.sync_models.call_args[1], {"recompute_constants": False})
+            survivor_friction = env.models[1].geom_friction.copy()
+            survivor_loss = env.models[1].dof_frictionloss.copy()
+            env.physics.sync_models.reset_mock()
+            env._randomize_models(torch.tensor([0]))
             after = env.sampled_friction()
             for name in before:
                 self.assertNotEqual(before[name][0], after[name][0])
                 self.assertEqual(before[name][1], after[name][1])
+            np.testing.assert_array_equal(env.models[1].geom_friction, survivor_friction)
+            np.testing.assert_array_equal(env.models[1].dof_frictionloss, survivor_loss)
+            self.assertEqual(env.physics.sync_models.call_count, 1)
+            torch.testing.assert_close(env.physics.sync_models.call_args[0][0], torch.tensor([0]))
+            self.assertEqual(env.physics.sync_models.call_args[1], {"recompute_constants": False})
+            physics.assert_not_called()
 
-            for _ in range(10):
-                env.step(torch.zeros(2, 6))
-            for i, data in enumerate(env.data):
-                self.assertGreater(data.ncon, 0)
-                floor = env.models[i].geom("floor").id
-                wheel_floor_frictions = [c.friction[0] for c in data.contact
-                                         if floor in (c.geom1, c.geom2)]
-                self.assertTrue(wheel_floor_frictions)
-                for friction in wheel_floor_frictions:
-                    self.assertAlmostEqual(friction, after["wheel_ground_friction"][i])
-                dof_friction = data.efc_type == mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF
-                self.assertEqual(sorted(data.efc_id[dof_friction]), sorted(env.vi[4:]))
-        finally:
-            env.close()
-            replay.close()
-
-    def test_registered_execution_does_not_compute_discarded_legacy_torque(self):
+    def test_mujoco_cpu_rejects_all_registered_execution_chains_before_physics(self):
         from unittest.mock import patch
-        try:
-            import mujoco  # noqa: F401
-        except ImportError:
-            self.skipTest("mujoco not installed")
         from wheelleg.backends import make_environment
 
-        for controller in ("rainforce", "direct_pd"):
-            with self.subTest(controller=controller):
-                env = make_environment("mujoco", standing_config(controller=controller),
-                                       2, 42, "cpu", 2)
-                try:
-                    with patch("wheelleg.backends.mujoco.environment.hip_pd_torques",
-                               side_effect=AssertionError("unused legacy torque path")):
-                        for _ in range(8):
-                            obs, _, reward, _, _ = env.step(torch.zeros(2, 6))
-                    self.assertTrue(bool(torch.isfinite(obs).all() & torch.isfinite(reward).all()))
-                finally:
-                    env.close()
+        with patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+            for controller in ("rainforce", "direct_pd", "lqr"):
+                for backend in ("mujoco", "mujoco_warp"):
+                    with self.subTest(controller=controller, backend=backend):
+                        with self.assertRaisesRegex(ValueError, "CPU simulation backend was removed"):
+                            make_environment(backend, standing_config(controller=controller),
+                                2, 42, "cpu", 2)
+            physics.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Unit and closed-loop tests for the non-RL Gary-KU/mylegwheel LQR + VMC controller."""
+"""LQR/VMC units and explicit MuJoCo Warp controller-support boundary."""
 
 from __future__ import annotations
 
@@ -105,38 +105,18 @@ class MyLegwheelLQRTest(unittest.TestCase):
         exec_chain = make_execution(cfg, count=2, physics_dt=0.0005, device="cpu")
         self.assertIsInstance(exec_chain, MyLegwheelLQRExecution)
 
-    def test_mujoco_closed_loop_lqr_standing_driving_and_turning(self):
-        try:
-            import mujoco  # noqa: F401
-        except ImportError:
-            self.skipTest("mujoco not installed in this Python interpreter")
-
+    def test_mujoco_gpu_rejects_lqr_before_constructing_physics(self):
+        from unittest.mock import patch
         from wheelleg.backends import make_environment
 
         cfg = standing_config(height=0.09, robot="wheelleg", controller="lqr")
-        env = make_environment(
-            "mujoco", cfg, num_envs=3, seed=42, episode_seconds=6.0, training=False
-        )
-        try:
-            zero = torch.zeros(3, 6)
-            tilt_peak = 0.0
-            failures = 0
-            for step in range(2000):  # 4 seconds
-                if step >= 500:  # after 1s settle
-                    env.targets[1, 0] = 0.35  # drive forward
-                    env.targets[2, 2] = 0.8   # turn left (+CCW)
-                _, _, _, _, info = env.step(zero)
-                tilt_peak = max(tilt_peak, float(info["balance"]["angles"].abs().max().item()))
-                failures += int(info["physical_failures"].sum().item())
-
-            bal = info["balance"]
-            self.assertEqual(failures, 0)
-            self.assertLess(tilt_peak, 0.12)
-            # Env 1 drove forward in +X; Env 2 turned left (+yaw)
-            self.assertGreater(float(bal["position"][1, 0].item()), 0.15)
-            self.assertGreater(float(bal["yaw"][2].item()), 0.3)
-        finally:
-            env.close()
+        with patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+            for backend in ("mujoco", "mujoco_warp"):
+                with self.subTest(backend=backend):
+                    with self.assertRaisesRegex(NotImplementedError, "Rainforce execution chain"):
+                        make_environment(backend, cfg, num_envs=3, seed=42,
+                            device="cuda:0", episode_seconds=6., training=False)
+            physics.assert_not_called()
 
 
 if __name__ == "__main__":

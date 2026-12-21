@@ -29,7 +29,11 @@ dist/
 /validation/*
 /assets/wheelleg/mujoco/
 
-# Publish selected demo bundle; keep experimental local exports ignored
+# Publish selected release bundles; keep experimental local exports ignored
 /exports/*
 !/exports/h723_small/
 !/exports/h723_small_fp32.zip
+!/exports/wheelleg_v3/
+
+# Local experiment runs and checkpoints
+/outputs/

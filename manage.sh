@@ -1,27 +1,37 @@
 #!/usr/bin/env bash
-# Unified CLI entrypoint for WheelLeg RL (MuJoCo & Isaac Gym).
+# Unified CLI entrypoint for WheelLeg RL (MuJoCo Warp CUDA & Isaac Gym CUDA).
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 
-PYTHON_BIN="${PYTHON_BIN:-${PYTHON:-python}}"
+PYTHON_WAS_EXPLICIT="${PYTHON_BIN:-${PYTHON:-}}"
+CONDA_ROOT="${CONDA_EXE:-$HOME/miniconda3/bin/conda}"
+CONDA_ROOT="${CONDA_ROOT%/bin/conda}"
+PYTHON_BIN="${PYTHON_BIN:-${PYTHON:-$CONDA_ROOT/envs/wheelleg_mujoco_gpu/bin/python}}"
 
 usage() {
   cat <<'HELP'
 Usage: ./manage.sh <command> [args]
 
-Dual-Backend Workflows (position_velocity_v1):
-  train             Train shared balance policy (--backend isaacgym|mujoco)
-  eval              Run continuous-standing acceptance (--backend isaacgym|mujoco)
-  check-backend     Verify timing, actuator caps, and reset isolation (--backend isaacgym|mujoco)
+WheelLeg V3 Workflows (1 kHz real-robot aligned, dead-beat cruise, STM32H723 C99):
+  drive             Interactive 3D native MuJoCo keyboard preview (default: exports/wheelleg_v3/policy.pt)
+  train-v3          Train WheelLeg V3 policy (1 kHz inner loop, mirror symmetry, mixed curb/step terrain)
+  distill-v3        Distill speed-gated dead-beat pitch stiffness into pure Actor MLP weights
+  eval-v3           Run V3 real-robot acceptance benchmarks (Symmetry, Cruise, Dead-Beat, High-Leg Brake)
+  export-v3         Export & verify STM32H723 FP32 C99 bundle (host C + ARM Cortex-M7 -Werror)
 
-MuJoCo Interactive & Audit (Python 3.10+, wheelleg_mujoco env):
-  demo              Launch MuJoCo keyboard viewer with bundled RL H723 policy
-  sim               Run non-RL classical controllers (default: --backend mujoco --controller lqr)
-  mujoco-check      Run URDF->MJCF physical parity audit
-  mujoco-eval       Deterministic multi-seed MuJoCo playback
+GPU Workflows (position_velocity_v1):
+  train             Train shared balance policy (--backend isaacgym|mujoco_warp)
+  eval              Run continuous-standing acceptance (--backend isaacgym|mujoco_warp)
+  check-backend     Verify timing, actuator caps, and reset isolation (--backend isaacgym|mujoco_warp)
+
+MuJoCo Warp CUDA (Python 3.10+, wheelleg_mujoco_gpu env):
+  demo              Retired CPU viewer (GPU headless evaluation: eval)
+  sim               Run non-RL classical controllers (use --backend isaacgym)
+  mujoco-check      Check CUDA clocks, native loops and reset isolation
+  mujoco-eval       GPU continuous evaluation (same options as eval)
 
 Deployment & Verification:
   check-model       Static CAD URDF / mesh / closed-chain pose check (no simulator needed)
@@ -33,17 +43,18 @@ General:
   run <args>        Run any Python module (`-m ...`) or script with workspace env configured
 
 Examples:
-  ./manage.sh demo --terrain flat --seconds 300
-  ./manage.sh sim --controller lqr --viewer --terrain flat --seconds 300
+  ./manage.sh drive --mass-kg 1.45 --up-mm 10 --down-mm 20
+  ./manage.sh eval-v3 --checkpoint exports/wheelleg_v3/policy.pt
+  ./manage.sh export-v3 --checkpoint exports/wheelleg_v3/policy.pt
   ./manage.sh sim --backend isaacgym --controller lqr --num-envs 16 --seconds 10
   ./manage.sh train --backend isaacgym --num-envs 512 --iterations 200
-  ./manage.sh train --backend mujoco --experiment balance_direct_pd --num-envs 8
+  ./manage.sh train --backend mujoco_warp --experiment balance_rainforce --num-envs 128
   ./manage.sh eval --backend mujoco --checkpoint <path> --heights 0.09 --seeds 42 --report logs/eval.json
   ./manage.sh check-backend --backend mujoco --report logs/check_mujoco.json
   ./manage.sh export-policy --checkpoint <path> --output exports/my_policy --require-onnx
   ./manage.sh test
 
-Tip: Activate the matching conda environment first (`isaacgym` or `wheelleg_mujoco`),
+Tip: Activate the matching conda environment first (`isaacgym` or `wheelleg_mujoco_gpu`),
      or override the interpreter via `PYTHON_BIN=/path/to/python ./manage.sh ...`.
 HELP
 }
@@ -87,6 +98,7 @@ run_python() {
   # Isaac Gym's Python 3.8 extension needs libpython from the active environment.
   export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+  export PYTHONNOUSERSITE=1
   cd "$ROOT"
   exec "$PYTHON_BIN" "$@"
 }
@@ -118,10 +130,18 @@ check_backend_env() {
   local backend=""
   if backend="$(extract_backend "$@")"; then
     case "$backend" in
-      mujoco)
-        check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
+      mujoco|mujoco_warp)
+        if [[ -z "$PYTHON_WAS_EXPLICIT" ]]; then
+          PYTHON_BIN="$CONDA_ROOT/envs/wheelleg_mujoco_gpu/bin/python"
+        fi
+        check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
         ;;
+
       isaacgym)
+        export PYTHONUTF8=1
+        if [[ -z "$PYTHON_WAS_EXPLICIT" ]]; then
+          PYTHON_BIN="$CONDA_ROOT/envs/isaacgym/bin/python"
+        fi
         check_python_module "isaacgym" "isaacgym" "requirements/isaacgym.txt"
         ;;
     esac
@@ -134,6 +154,25 @@ if [[ $# -gt 0 ]]; then shift; fi
 case "$command" in
   help|-h|--help)
     usage
+    ;;
+  drive)
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.v3.drive "$@"
+    ;;
+  train-v3)
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.v3.train "$@"
+    ;;
+  distill-v3)
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.v3.distill "$@"
+    ;;
+  eval-v3)
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.v3.evaluate "$@"
+    ;;
+  export-v3)
+    run_python -m wheelleg.workflows.v3.export_h7 "$@"
     ;;
   train)
     check_backend_env "$@"
@@ -148,26 +187,26 @@ case "$command" in
     run_python -m wheelleg.workflows.check_backend "$@"
     ;;
   demo)
-    has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
-    run_python -m wheelleg.backends.mujoco.viewer --viewer "$@"
+    printf 'The CPU viewer was removed. Use ./manage.sh eval --backend mujoco_warp for GPU evaluation.\n' >&2
+    exit 2
     ;;
   sim)
     if ! has_help_flag "$@"; then
       if backend="$(extract_backend "$@")"; then
         check_backend_env "$@"
       else
-        check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
+        check_backend_env --backend isaacgym "$@"
       fi
     fi
     run_python -m wheelleg.workflows.simulate "$@"
     ;;
   mujoco-check)
-    has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
-    run_python -m wheelleg.backends.mujoco.check_model "$@"
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.check_backend --backend mujoco_warp "$@"
     ;;
   mujoco-eval)
-    has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco" "requirements/mujoco.txt"
-    run_python -m wheelleg.backends.mujoco.evaluate "$@"
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.evaluate --backend mujoco_warp "$@"
     ;;
   check-model)
     run_python -m wheelleg.deployment.check_model "$@"

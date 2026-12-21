@@ -45,6 +45,36 @@ class ModelResponseTest(unittest.TestCase):
         self.assertLess(reward[2].item(), 1.)
         self.assertFalse(done.any())
 
+    def test_parked_cost_ramps_in_and_tracks_jitter_only_when_parked(self):
+        import torch
+        from wheelleg.core.rewards.startup import StationaryWheelSpeedCost, StartupWheelMetrics
+
+        class Env:
+            num_envs = 5
+            device = 'cpu'
+
+            def step(self, actions):
+                speed = torch.zeros(5, 6)
+                speed[:, 4] = torch.tensor([3., 3., 3., 4., 1.])
+                return None, None, torch.ones(5), torch.zeros(5, dtype=torch.bool), {
+                    'balance': {'speed_peak': speed},
+                    'rainforce': {'elapsed_s': torch.tensor([5., 6., 7., 8., 8.])},
+                    'parked_command': torch.tensor([True, True, True, False, True]),
+                }
+
+        _, _, reward, done, info = StationaryWheelSpeedCost(
+            Env(), parked_target=1.5, parked_ramp_s=2., startup_cost=False).step(None)
+        self.assertEqual(reward[0].item(), 1.)
+        self.assertEqual(reward[3].item(), 1.)
+        self.assertAlmostEqual(reward[1].item(), (1. + reward[2].item()) / 2., places=6)
+        metrics = StartupWheelMetrics()
+        metrics.reset()
+        metrics.update(None, reward, done, info)
+        report = metrics.compute(1)
+        self.assertEqual(report['Parked/scored_samples'], 2)
+        self.assertAlmostEqual(report['Parked/wheel_interval_peak_rms_rad_s'], 5. ** .5)
+        self.assertEqual(report['Parked/wheel_over_2_rad_s_fraction'], .5)
+
     def test_synchronous_can_keeps_period_and_delays_all_six(self):
         from wheelleg.config import standing_config
         from wheelleg.core.control.base_execution import make_execution
