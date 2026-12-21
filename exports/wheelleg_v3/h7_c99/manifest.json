@@ -1,0 +1,218 @@
+{
+  "model_name": "wheelleg_v3",
+  "checkpoint": "policy.pt",
+  "checkpoint_sha256": "f568e454dd0024156f8685f9a1a908a9e0fe25708e05c7e92e331c63896e1c4b",
+  "input_size": 125,
+  "output_size": 6,
+  "activation": "ELU",
+  "layer_sizes": {
+    "encoder": [
+      125,
+      128,
+      64,
+      3
+    ],
+    "actor": [
+      28,
+      128,
+      64,
+      32,
+      6
+    ]
+  },
+  "parameters": 38825,
+  "weight_bytes_fp32": 155300,
+  "macs_per_inference": 38400,
+  "explicit_scratch_bytes": 1136,
+  "frame_fields": [
+    "gyro_x",
+    "gyro_y",
+    "gyro_z",
+    "gravity_x",
+    "gravity_y",
+    "gravity_z",
+    "command_vx",
+    "command_yaw_rate",
+    "command_leg_length",
+    "hip_q_lf",
+    "hip_q_lh",
+    "hip_q_rf",
+    "hip_q_rh",
+    "hip_dq_lf",
+    "hip_dq_lh",
+    "hip_dq_rf",
+    "hip_dq_rh",
+    "wheel_dq_left",
+    "wheel_dq_right",
+    "previous_action_lf",
+    "previous_action_lh",
+    "previous_action_rf",
+    "previous_action_rh",
+    "previous_action_lwheel",
+    "previous_action_rwheel"
+  ],
+  "history_order": "oldest to latest (frame0=[0..24] .. frame4=[100..124])",
+  "policy_action_contract": {
+    "version": "position_velocity_v1",
+    "actor_shape": [
+      1,
+      6
+    ],
+    "observation_shape": [
+      1,
+      125
+    ],
+    "control_period_s": 0.001,
+    "policy_period_s": 0.01,
+    "can_order": [
+      1,
+      2,
+      5,
+      6,
+      3,
+      7
+    ],
+    "hip_action": "IK-relative training-joint angle offset",
+    "wheel_action": "chassis-forward residual angular velocity plus yaw feedforward",
+    "effective_action_clip": {
+      "hips": [
+        -1.0,
+        1.0
+      ],
+      "wheels": [
+        -100.0,
+        100.0
+      ]
+    },
+    "hip_scale": 0.35,
+    "hip_scale_unit": "rad",
+    "wheel_scale": 10.0,
+    "wheel_scale_unit": "rad/s",
+    "wheel_velocity_kd_nm_s_rad": 0.0104,
+    "previous_action": "raw Actor output clipped to +/-100; before target/current limits",
+    "legacy_torque_weights_compatible": false,
+    "wheel_action_clip": 100.0,
+    "observation_schema": "mylegwheel_spatial_sequence_v1",
+    "observation_frame_size": 25,
+    "observation_history_frames": 5,
+    "yaw_wheel_feedforward_rad_s_per_rad_s": 3.42,
+    "yaw_source": "slewed_commands_2",
+    "yaw_forward_wheel_signs": [
+      -1,
+      1
+    ]
+  },
+  "h7_1khz_inner_loop": {
+    "dt_s": 0.001,
+    "hip_kp_nm_rad": 1.6,
+    "hip_kd_nm_s_rad": 0.015,
+    "hip_differential_kd_nm_s_rad": 0.015,
+    "hip_feedforward_force_n_per_leg": 6.35,
+    "hip_action_scale_rad": 0.35,
+    "hip_kt_nm_a": 0.23,
+    "hip_iq_limit_a": 2.3,
+    "hip_iq_slew_a_s": 200.0,
+    "hip_damping_filter_tau_s": 0.0015,
+    "wheel_action_scale_rad_s": 10.0,
+    "wheel_action_clip": 100.0,
+    "yaw_wheel_feedforward_rad_s_per_rad_s": 3.42,
+    "wheel_velocity_kv_nm_s_rad": 0.0104,
+    "wheel_torque_cap_nm": 0.14,
+    "wheel_kt_nm_a": 0.07643,
+    "wheel_allocation": "common_first",
+    "wheel_soft_limit_start_rad_s": 30.0,
+    "wheel_soft_limit_end_rad_s": 36.0,
+    "wheel_guard_rad_s": 40.0,
+    "wheel_obs_speed_filter_tau_s": 0.006366197723675814,
+    "gyro_1khz_antialias_lpf_tau_s": 0.001872,
+    "wheel_radius_m": 0.0325,
+    "wheel_forward_signs": [
+      -1,
+      1
+    ],
+    "nominal_hips_rad": [
+      0.41325224715393727,
+      -0.4135477357165933,
+      -0.4135477357165933,
+      0.41325224715393727
+    ]
+  },
+  "host_compiler": "gcc -std=c99 -O3 -fno-math-errno -ffp-contract=off",
+  "host_samples": 1281,
+  "host_errors": {
+    "encoder": 9.5367431640625e-07,
+    "actor": 3.814697265625e-06,
+    "wheel_targets": 0.0,
+    "drive_locks": 2.2632336347701287e-06
+  },
+  "adapter_samples": 512,
+  "adapter_errors": {
+    "history": 1.6689300537109375e-06,
+    "actor": 1.6689300537109375e-06,
+    "hip_rad": 5.066394805908203e-07,
+    "wheel_rad_s": 1.71661376953125e-05
+  },
+  "cmd_slew": {
+    "ticks": 6000,
+    "max_abs_error": 1.4418840381669185e-06,
+    "vx_tau_s": 0.2,
+    "leg_range_m": [
+      0.085,
+      0.105
+    ]
+  },
+  "drive_locks": {
+    "kp": 2.0,
+    "ki": 0.8,
+    "kd": 0.12,
+    "kpx": 1.6,
+    "kix": 0.6,
+    "yaw_limit": 0.55,
+    "imax": 0.45,
+    "vx_limit": 0.08,
+    "pos_imax": 0.2,
+    "gyro_lpf_s": 0.03,
+    "speed_lpf_s": 0.06,
+    "pitch_lpf_s": 1.5,
+    "pitch_pause_deg": 12.0,
+    "pitch_delta_deg": 4.0,
+    "pitch_rate_pause_rad_s": 0.8,
+    "roll_pause_deg": 8.0,
+    "integral_decay_s": 0.3,
+    "yield_threshold_deg": 12.0,
+    "impact_roll_deg": 3.5,
+    "impact_gyro_rad_s": 0.45,
+    "follow_tau_s": 0.05,
+    "relock_s": 0.15,
+    "relock_rate": 0.15,
+    "moving_relock_rate": 0.5,
+    "moving_relock_s": 0.3,
+    "relock_speed": 0.05,
+    "static_vx_threshold": 0.02,
+    "steering_threshold": 0.02,
+    "zero_vx": 1e-06,
+    "wheel_radius_m": 0.0325,
+    "wheel_signs": [
+      -1,
+      1
+    ],
+    "max_dt": 0.05,
+    "preview_accel": 0.38,
+    "preview_stop_decel": 0.5,
+    "preview_vx_tau_s": 0.2,
+    "preview_linear_stop_with_yaw": true
+  },
+  "arm_stack_bytes": {
+    "wl_step": 168,
+    "wheelleg_actor": 1200,
+    "wheelleg_encoder": 1072,
+    "dense": 0,
+    "call_chain_sum": 2440,
+    "wl_cmd_step": 0,
+    "wheelleg_locks_step": 136,
+    "wheelleg_safety_step": 128
+  },
+  "simulation_only": true,
+  "hardware_verified": false,
+  "acceptance_summary": {}
+}

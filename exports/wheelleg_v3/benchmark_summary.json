@@ -1,0 +1,561 @@
+{
+  "model": "wheelleg_v3",
+  "benchmark1_symmetry": {
+    "passed": true,
+    "open_loop_max_dL_mm": 0.0141,
+    "open_loop_max_dAng_deg": 0.0133,
+    "open_loop_max_dWheel_rad_s": 0.0248,
+    "dynamic_wheel10_L_deg": 0.602,
+    "dynamic_wheel10_R_deg": 0.623,
+    "dynamic_wheel10_dAng_deg": 0.0206,
+    "closed_loop_target_dL_mm": [
+      0.0057,
+      0.0013,
+      0.0025
+    ],
+    "closed_loop_target_dAng_deg": [
+      0.0041,
+      0.0014,
+      0.0022
+    ],
+    "closed_loop_actual_dL_mm": [
+      0.0429,
+      0.0656,
+      0.0581
+    ],
+    "closed_loop_actual_dAng_deg": [
+      0.0137,
+      0.0194,
+      0.0238
+    ],
+    "settled_pitch_deg_90_100_105": [
+      3.096,
+      3.184,
+      2.649
+    ],
+    "settled_roll_abs_deg": [
+      0.0012,
+      0.0074,
+      0.012
+    ],
+    "samples": [
+      {
+        "pitch_deg": 2.0,
+        "raw": [
+          0.0958,
+          0.0786,
+          -0.0969,
+          -0.0792,
+          -0.6398,
+          -0.6383
+        ],
+        "L_cm_deg": [
+          8.981,
+          1.201
+        ],
+        "R_cm_deg": [
+          8.98,
+          1.213
+        ],
+        "dL_mm": 0.0039,
+        "dAng_deg": 0.0118
+      },
+      {
+        "pitch_deg": 6.79,
+        "raw": [
+          0.1155,
+          0.0823,
+          -0.1143,
+          -0.0823,
+          0.2171,
+          0.2168
+        ],
+        "L_cm_deg": [
+          8.963,
+          1.362
+        ],
+        "R_cm_deg": [
+          8.964,
+          1.354
+        ],
+        "dL_mm": 0.0139,
+        "dAng_deg": 0.0089
+      }
+    ]
+  },
+  "benchmark2_cruise_ripple": {
+    "passed": true,
+    "probe_020ms_tau_req_mNm": [
+      -135.71,
+      -136.19
+    ],
+    "clean_max_v_p2p": 0.0003,
+    "clean_max_pitch_p2p_deg": 0.111,
+    "noisy_max_v_p2p": 0.0074,
+    "noisy_max_pitch_p2p_deg": 0.835,
+    "clean_cases": [
+      {
+        "leg_m": 0.09,
+        "vx_cmd": 0.3,
+        "alive": true,
+        "v_mean": 0.2942,
+        "v_p2p": 0.0002,
+        "pitch_mean_deg": 3.427,
+        "pitch_p2p_deg": 0.111,
+        "ok": true
+      },
+      {
+        "leg_m": 0.09,
+        "vx_cmd": 0.5,
+        "alive": true,
+        "v_mean": 0.4998,
+        "v_p2p": 0.0001,
+        "pitch_mean_deg": 2.748,
+        "pitch_p2p_deg": 0.011,
+        "ok": true
+      },
+      {
+        "leg_m": 0.09,
+        "vx_cmd": 0.65,
+        "alive": true,
+        "v_mean": 0.6883,
+        "v_p2p": 0.0002,
+        "pitch_mean_deg": 2.392,
+        "pitch_p2p_deg": 0.015,
+        "ok": true
+      },
+      {
+        "leg_m": 0.1,
+        "vx_cmd": 0.3,
+        "alive": true,
+        "v_mean": 0.2948,
+        "v_p2p": 0.0003,
+        "pitch_mean_deg": 3.177,
+        "pitch_p2p_deg": 0.092,
+        "ok": true
+      },
+      {
+        "leg_m": 0.1,
+        "vx_cmd": 0.5,
+        "alive": true,
+        "v_mean": 0.4955,
+        "v_p2p": 0.0001,
+        "pitch_mean_deg": 2.526,
+        "pitch_p2p_deg": 0.011,
+        "ok": true
+      },
+      {
+        "leg_m": 0.1,
+        "vx_cmd": 0.65,
+        "alive": true,
+        "v_mean": 0.6747,
+        "v_p2p": 0.0002,
+        "pitch_mean_deg": 2.167,
+        "pitch_p2p_deg": 0.023,
+        "ok": true
+      }
+    ],
+    "noisy_cases": [
+      {
+        "leg_m": 0.09,
+        "vx_cmd": 0.3,
+        "alive": true,
+        "v_mean": 0.2937,
+        "v_p2p": 0.0056,
+        "pitch_mean_deg": 3.435,
+        "pitch_p2p_deg": 0.737,
+        "ok": true
+      },
+      {
+        "leg_m": 0.09,
+        "vx_cmd": 0.5,
+        "alive": true,
+        "v_mean": 0.4993,
+        "v_p2p": 0.0046,
+        "pitch_mean_deg": 2.749,
+        "pitch_p2p_deg": 0.582,
+        "ok": true
+      },
+      {
+        "leg_m": 0.09,
+        "vx_cmd": 0.65,
+        "alive": true,
+        "v_mean": 0.6882,
+        "v_p2p": 0.0057,
+        "pitch_mean_deg": 2.404,
+        "pitch_p2p_deg": 0.668,
+        "ok": true
+      },
+      {
+        "leg_m": 0.1,
+        "vx_cmd": 0.3,
+        "alive": true,
+        "v_mean": 0.2952,
+        "v_p2p": 0.0067,
+        "pitch_mean_deg": 3.182,
+        "pitch_p2p_deg": 0.59,
+        "ok": true
+      },
+      {
+        "leg_m": 0.1,
+        "vx_cmd": 0.5,
+        "alive": true,
+        "v_mean": 0.4956,
+        "v_p2p": 0.0074,
+        "pitch_mean_deg": 2.531,
+        "pitch_p2p_deg": 0.835,
+        "ok": true
+      },
+      {
+        "leg_m": 0.1,
+        "vx_cmd": 0.65,
+        "alive": true,
+        "v_mean": 0.6734,
+        "v_p2p": 0.006,
+        "pitch_mean_deg": 2.173,
+        "pitch_p2p_deg": 0.578,
+        "ok": true
+      }
+    ]
+  },
+  "benchmark2b_impulse_damping": {
+    "lqr_gains": {
+      "kp_mNm_deg": 10.14,
+      "kd_mNm_rads": 92.3,
+      "kv_act_mNm_ms": -148.7,
+      "kv_cmd_mNm_ms": -332.2,
+      "k_theta_deg_per_ms": 14.67
+    },
+    "impulse_ring_pitch_p2p_max_deg": 1.21,
+    "impulse_ring_pitch_p2p_mean_deg": 0.91,
+    "impulse_ring_v_p2p_max_ms": 0.0148,
+    "impulse_settle_1p2deg_max_s": 0.56,
+    "accel_pitch_swing_max_deg": 3.72,
+    "flat_cruise_early_v_p2p_max_ms": 0.3563,
+    "post_step20_ring_pitch_p2p_deg": [
+      0.82,
+      2.05
+    ],
+    "post_step20_ring_v_p2p_ms": [
+      0.0109,
+      0.0179
+    ]
+  },
+  "benchmark3_high_leg_brake": {
+    "passed": true,
+    "ok_count": 12,
+    "alive_count": 12,
+    "total": 12,
+    "max_brake_pitch_deg": 9.38,
+    "max_brake_wheel_rad_s": 17.89,
+    "total_soft_limit_hits_during_brake": 0,
+    "max_end_speed_m_s": 0.0156,
+    "per_trial": [
+      {
+        "dir": "FWD",
+        "mass_kg": 1.454,
+        "com_mm": 0.0,
+        "mu": 0.9,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 2.85,
+        "max_wheel_rad_s": 12.73,
+        "end_speed_m_s": 0.0027
+      },
+      {
+        "dir": "FWD",
+        "mass_kg": 1.35,
+        "com_mm": -8.0,
+        "mu": 0.6,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 5.89,
+        "max_wheel_rad_s": 15.04,
+        "end_speed_m_s": 0.0006
+      },
+      {
+        "dir": "FWD",
+        "mass_kg": 1.65,
+        "com_mm": 8.0,
+        "mu": 0.9,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 3.14,
+        "max_wheel_rad_s": 17.42,
+        "end_speed_m_s": 0.0048
+      },
+      {
+        "dir": "FWD",
+        "mass_kg": 1.55,
+        "com_mm": -10.0,
+        "mu": 0.5,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 6.96,
+        "max_wheel_rad_s": 12.01,
+        "end_speed_m_s": 0.0086
+      },
+      {
+        "dir": "FWD",
+        "mass_kg": 1.454,
+        "com_mm": 10.0,
+        "mu": 0.55,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 4.21,
+        "max_wheel_rad_s": 17.55,
+        "end_speed_m_s": 0.0007
+      },
+      {
+        "dir": "FWD",
+        "mass_kg": 1.65,
+        "com_mm": 0.0,
+        "mu": 0.5,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 3.95,
+        "max_wheel_rad_s": 17.89,
+        "end_speed_m_s": 0.0094
+      },
+      {
+        "dir": "REV",
+        "mass_kg": 1.454,
+        "com_mm": 0.0,
+        "mu": 0.9,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 5.44,
+        "max_wheel_rad_s": 11.25,
+        "end_speed_m_s": 0.0156
+      },
+      {
+        "dir": "REV",
+        "mass_kg": 1.35,
+        "com_mm": 8.0,
+        "mu": 0.6,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 1.9,
+        "max_wheel_rad_s": 13.29,
+        "end_speed_m_s": 0.0004
+      },
+      {
+        "dir": "REV",
+        "mass_kg": 1.65,
+        "com_mm": -8.0,
+        "mu": 0.9,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 8.3,
+        "max_wheel_rad_s": 16.6,
+        "end_speed_m_s": 0.0014
+      },
+      {
+        "dir": "REV",
+        "mass_kg": 1.55,
+        "com_mm": 10.0,
+        "mu": 0.5,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 2.28,
+        "max_wheel_rad_s": 11.08,
+        "end_speed_m_s": 0.0107
+      },
+      {
+        "dir": "REV",
+        "mass_kg": 1.454,
+        "com_mm": -10.0,
+        "mu": 0.55,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 9.38,
+        "max_wheel_rad_s": 15.55,
+        "end_speed_m_s": 0.0005
+      },
+      {
+        "dir": "REV",
+        "mass_kg": 1.65,
+        "com_mm": 0.0,
+        "mu": 0.5,
+        "alive": true,
+        "ok": true,
+        "max_pitch_deg": 5.35,
+        "max_wheel_rad_s": 14.29,
+        "end_speed_m_s": 0.0034
+      }
+    ]
+  },
+  "terrain_116_nominal_145kg": {
+    "cold15": {
+      "ok": 8,
+      "alive": 8,
+      "total": 8
+    },
+    "curve": {
+      "ok": 8,
+      "alive": 8,
+      "total": 8
+    },
+    "down20": {
+      "ok": 12,
+      "alive": 12,
+      "total": 12,
+      "land_pitch_med": 5.35
+    },
+    "down30": {
+      "ok": 12,
+      "alive": 12,
+      "total": 12,
+      "land_pitch_med": 7.07
+    },
+    "down40": {
+      "ok": 7,
+      "alive": 7,
+      "total": 12,
+      "land_pitch_med": 13.05
+    },
+    "flat": {
+      "ok": 16,
+      "alive": 16,
+      "total": 16,
+      "amp15_max_deg": 0.018
+    },
+    "pair": {
+      "ok": 11,
+      "alive": 12,
+      "total": 12,
+      "land_pitch_med": 4.94
+    },
+    "spin": {
+      "ok": 0,
+      "alive": 8,
+      "total": 8
+    },
+    "stand": {
+      "ok": 4,
+      "alive": 4,
+      "total": 4,
+      "roll_mean_deg": 0.007
+    },
+    "up10": {
+      "ok": 12,
+      "alive": 12,
+      "total": 12
+    },
+    "up5": {
+      "ok": 12,
+      "alive": 12,
+      "total": 12
+    },
+    "_meta": {
+      "mode": "WHEELLEG_V3_NOM_1.45",
+      "suite": "standard",
+      "seeds": [
+        42,
+        2027
+      ],
+      "wall_s": 126.3,
+      "total_ok": 102,
+      "total_alive": 111,
+      "total_cases": 116,
+      "total_heat": 0
+    }
+  },
+  "terrain_116_ood_stress": {
+    "cold15": {
+      "ok": 8,
+      "alive": 8,
+      "total": 8
+    },
+    "curve": {
+      "ok": 8,
+      "alive": 8,
+      "total": 8
+    },
+    "down20": {
+      "ok": 12,
+      "alive": 12,
+      "total": 12,
+      "land_pitch_med": 6.49
+    },
+    "down30": {
+      "ok": 8,
+      "alive": 8,
+      "total": 12,
+      "land_pitch_med": 9.05
+    },
+    "down40": {
+      "ok": 2,
+      "alive": 2,
+      "total": 12,
+      "land_pitch_med": 9.89
+    },
+    "flat": {
+      "ok": 15,
+      "alive": 16,
+      "total": 16,
+      "amp15_max_deg": 0.021
+    },
+    "pair": {
+      "ok": 11,
+      "alive": 12,
+      "total": 12,
+      "land_pitch_med": 5.89
+    },
+    "spin": {
+      "ok": 8,
+      "alive": 8,
+      "total": 8
+    },
+    "stand": {
+      "ok": 4,
+      "alive": 4,
+      "total": 4,
+      "roll_mean_deg": 0.003
+    },
+    "up10": {
+      "ok": 0,
+      "alive": 0,
+      "total": 12
+    },
+    "up5": {
+      "ok": 12,
+      "alive": 12,
+      "total": 12
+    },
+    "_meta": {
+      "mode": "WHEELLEG_V3_STRESS",
+      "suite": "standard",
+      "seeds": [
+        42,
+        2027
+      ],
+      "wall_s": 118.9,
+      "total_ok": 88,
+      "total_alive": 90,
+      "total_cases": 116,
+      "total_heat": 0
+    }
+  },
+  "parking_80s_com12mm": {
+    "park": {
+      "ok": 8,
+      "alive": 12,
+      "total": 12,
+      "max_drift_cm": 535.211
+    },
+    "_meta": {
+      "mode": "WHEELLEG_V3_NOM_1.45",
+      "suite": "park",
+      "seeds": [
+        42,
+        2027
+      ],
+      "wall_s": 415.5,
+      "total_ok": 8,
+      "total_alive": 12,
+      "total_cases": 12,
+      "total_heat": 0
+    }
+  }
+}
