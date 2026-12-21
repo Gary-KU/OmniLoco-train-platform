@@ -54,7 +54,14 @@ class RainForceExecution(ExecutionChain):
     ):
         self.robot = resolve_robot_spec(robot)
         self.can_groups = tuple(can_groups) if can_groups is not None else DEFAULT_CAN_GROUPS
-        self.contract = RainForceActuators(count, device=device, config=RainForceConfig(**config))
+        self.contract = RainForceActuators(
+            count,
+            device=device,
+            config=RainForceConfig(**config),
+            hip_peak_nm=self.robot.hip_peak_nm,
+            hip_continuous_nm=self.robot.hip_continuous_nm,
+            hip_peak_duration_s=self.robot.hip_peak_duration_s,
+        )
         self.physics_dt = physics_dt
         self.current_loop = CurrentLoop(count, physics_dt, motor_model, device)
         self.applied_iq = self.current_loop.current

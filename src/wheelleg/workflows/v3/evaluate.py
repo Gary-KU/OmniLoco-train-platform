@@ -21,6 +21,7 @@ import torch
 from wheelleg import REPO_ROOT
 import wheelleg.backends.mujoco.warp_environment as we
 import wheelleg.backends.mujoco.warp_physics as wp_mod
+from wheelleg.core.control.commands import resolve_height_envelope
 from wheelleg.core.control.drive_locks import DriveLocks
 from wheelleg.core.control.leg_control import hip_targets
 from wheelleg.core.model.initial_pose import make_initial_pose
@@ -94,7 +95,7 @@ def load_tilt_poses(robot_json: str):
 
 def make_v3_eval_cfg(base_cfg: dict, *, mode: str = "NOMINAL_1.45", mixed_terrain: bool = False):
     cfg = deepcopy(base_cfg)
-    cfg["robot"] = str(REPO_ROOT / "configs/wheelleg/robot.json")
+    cfg["robot"] = cfg.get("robot") or str(REPO_ROOT / "configs/wheelleg/robot.json")
     cfg["mixed_terrain"] = mixed_terrain
     cfg["domain_randomization"] = {"base_com_x_range_m": [0.0, 0.0], "randomize_env0": True}
     cfg["friction_randomization"] = {}
@@ -102,51 +103,21 @@ def make_v3_eval_cfg(base_cfg: dict, *, mode: str = "NOMINAL_1.45", mixed_terrai
     cfg["damping_experiment"] = dict(cfg.get("damping_experiment") or {}, zero_friction_fraction=0.0)
     cfg["commands"]["random_commands"] = False
     cfg["commands"]["v3_envelope"] = True
-    cfg["commands"]["vx_tau_s"] = 0.20
-    cfg["commands"]["leg_length_range"] = [0.085, 0.105]
-    cfg["commands"]["yaw_acceleration"] = 3.5
-    cfg["commands"]["leg_length_rate"] = 0.01
     cfg["continuous_curriculum"] = None
     cfg["simulation_can_sync_delay_s"] = 0.0
 
-    cfg["control"]["leg_kp"] = 1.6
-    cfg["control"]["leg_kd"] = 0.015
-    cfg["control"]["leg_differential_kd"] = 0.015
-    cfg["control"]["leg_feedforward_force"] = 6.35
-    cfg["control"]["hip_target_scale"] = 0.35
     cfg["control"]["wheel_startup_ramp"] = False
     cfg["control"]["encoder_hold"] = False
     cfg["termination_pitch_rad"] = 0.55
     cfg["termination_roll_rad"] = 0.45
-
-    cfg["rainforce"]["dt"] = 0.001
-    cfg["rainforce"]["state_period_s"] = 0.001
-    cfg["rainforce"]["feedback_period_s"] = 0.001
-    cfg["rainforce"]["hip_damping_filter_s"] = 0.0015
-    cfg["rainforce"]["hip_position_scale_rad"] = 0.35
-    cfg["rainforce"]["hip_iq_slew_a_s"] = 200.0
-    cfg["rainforce"]["hip_iq_limit_a"] = 2.3
-    cfg["rainforce"]["wheel_velocity_kd_nm_s_rad"] = 0.0104
-    cfg["rainforce"]["wheel_budget_end_nm"] = 0.140
-    cfg["rainforce"]["wheel_slew_nm_s"] = None
-    cfg["rainforce"]["wheel_soft_limit_start_rad_s"] = 30.0
-    cfg["rainforce"]["wheel_soft_limit_end_rad_s"] = 36.0
-    cfg["rainforce"]["wheel_guard_rad_s"] = 40.0
-    cfg["rainforce"]["allocation"] = "common_first"
-
-    cfg["sensors"]["sample_period_s"] = 0.001
-    cfg["sensors"]["gyro_lpf_tau_s"] = 0.001872
-    cfg["sensors"]["hip_dq_lpf_tau_s"] = 0.0015
     cfg["sensors"].pop("sample_delay_range_ms", None)
 
     if mode == "OOD_STRESS":
-        scale_162 = (0.93169 + (1.62 - 1.4538)) / 0.93169
-        cfg["domain_randomization"]["base_mass_scale_range"] = [scale_162, scale_162]
+        cfg["domain_randomization"]["base_mass_scale_range"] = [1.18, 1.18]
         cfg["motor_model"] = {"hip_tau_s": 0.0020, "wheel_tau_s": 0.0020, "exec_delay_steps": 2}
         cfg["sensors"]["sample_delay_ms"] = 4
         cfg["friction_randomization"]["wheel_ground_friction"] = [0.45, 0.45]
         cfg["friction_randomization"]["hip_frictionloss_nm"] = [0.05, 0.05]
-        cfg["rainforce"]["wheel_velocity_kd_nm_s_rad"] = 0.0108
     else:
         cfg["domain_randomization"]["base_mass_scale_range"] = [1.0, 1.0]
         cfg["motor_model"] = {"hip_tau_s": 0.0015, "wheel_tau_s": 0.0015, "exec_delay_steps": 1}
@@ -154,12 +125,18 @@ def make_v3_eval_cfg(base_cfg: dict, *, mode: str = "NOMINAL_1.45", mixed_terrai
     return cfg
 
 
-def eval_benchmark1_symmetry(policy, spec, base_cfg, hip_scale: float = 0.35):
+def eval_benchmark1_symmetry(policy, spec, base_cfg, hip_scale: float | None = None):
     """Benchmark 1: Open-loop and closed-loop static/dynamic L/R mirror symmetry (< 1.0 mm / < 0.5 deg)."""
-    nom = hip_targets(torch.tensor([0.090], device="cuda:0"), robot=spec)
+    if hip_scale is None:
+        hip_scale = float(base_cfg["rainforce"]["hip_position_scale_rad"])
+    env_env = resolve_height_envelope(base_cfg["commands"])
+    k0, k1, k2 = env_env["leg_knots_m"]
+    nom_leg = float(base_cfg["env"]["initial_leg_length"])
+    nom = hip_targets(torch.tensor([nom_leg], device="cuda:0"), robot=spec)
     max_ol_dl_mm = max_ol_da_deg = max_ol_dw_rads = 0.0
+    w_scale = float(base_cfg["rainforce"].get("wheel_velocity_scale_rad_s", 10.0))
     with torch.inference_mode():
-        for leg_m in (0.090, 0.100, 0.105):
+        for leg_m in (k0, k1, k2):
             ik_q = hip_targets(torch.tensor([leg_m], device="cuda:0"), robot=spec)
             for p_deg in (0.0, 1.6, 2.0, 3.7, 6.79):
                 prev = torch.zeros(1, 6, device="cuda:0")
@@ -180,7 +157,7 @@ def eval_benchmark1_symmetry(policy, spec, base_cfg, hip_scale: float = 0.35):
                 legs = encoder_leg_state(q_tgt, torch.zeros_like(q_tgt), robot=spec)
                 max_ol_dl_mm = max(max_ol_dl_mm, float((legs[0, 0, 1] - legs[0, 1, 1]).abs() * 1000.0))
                 max_ol_da_deg = max(max_ol_da_deg, float(math.degrees((legs[0, 0, 0] - legs[0, 1, 0]).abs())))
-                max_ol_dw_rads = max(max_ol_dw_rads, float((mu[0, 4] - mu[0, 5]).abs() * 10.0))
+                max_ol_dw_rads = max(max_ol_dw_rads, float((mu[0, 4] - mu[0, 5]).abs() * w_scale))
 
     cl_cfg = make_v3_eval_cfg(base_cfg, mode="NOMINAL_1.45", mixed_terrain=False)
     cl_cfg["domain_randomization"] = {"randomize_env0": False}
@@ -192,9 +169,9 @@ def eval_benchmark1_symmetry(policy, spec, base_cfg, hip_scale: float = 0.35):
     cl_cfg["sensors"]["wheel_angle_noise_std"] = 0.0
     cl_cfg["sensors"]["wheel_angle_bias_std"] = 0.0
 
-    heights = [0.090, 0.100, 0.105]
+    heights = [k0, k1, k2]
     env = we.MujocoWarpWheelLeg(cl_cfg, num_envs=3, seed=42, episode_seconds=8.0, device="cuda:0", training=False)
-    locks = [DriveLocks() for _ in range(3)]
+    locks = [DriveLocks(radius=spec.wheel_radius_m, signs=spec.wheel_forward_signs) for _ in range(3)]
     dl_act_hist, da_act_hist, pitch_hist, roll_hist = [], [], [], []
     with torch.inference_mode():
         env.reset()
@@ -206,7 +183,7 @@ def eval_benchmark1_symmetry(policy, spec, base_cfg, hip_scale: float = 0.35):
             t_list = []
             for i in range(3):
                 vx_l, yaw_l = locks[i].update(0.0, 0.0, *sensors[i][:3], 0.01, True, True, *sensors[i][3:])
-                t_list.append([vx_l, 0.0, yaw_l, heights[i] if k >= 30 else 0.090])
+                t_list.append([vx_l, 0.0, yaw_l, heights[i] if k >= 30 else nom_leg])
             env.targets.copy_(env.targets.new_tensor(t_list))
             act = policy.act_inference(env.get_observations()[0])
             _, _, _, _, info = env.step(act)
@@ -233,9 +210,16 @@ def eval_benchmark1_symmetry(policy, spec, base_cfg, hip_scale: float = 0.35):
     )
 
 
-def eval_benchmark2_cruise(policy, base_cfg):
-    """Benchmark 2: Clean & noisy steady-state cruise ripple (< 0.08 m/s & < 2.0 deg) at 0.30/0.50/0.65 m/s."""
-    cases = [(0.090, 0.30), (0.090, 0.50), (0.090, 0.65), (0.100, 0.30), (0.100, 0.50), (0.100, 0.65)]
+def eval_benchmark2_cruise(policy, spec, base_cfg):
+    """Benchmark 2: Clean & noisy steady-state cruise ripple (< 0.08 m/s & < 2.0 deg)."""
+    env_env = resolve_height_envelope(base_cfg["commands"])
+    k0, k1, _ = env_env["leg_knots_m"]
+    v_top = env_env["vx_max_m_s"][1]
+    nom_leg = float(base_cfg["env"]["initial_leg_length"])
+    speeds = [round(v_top * 0.455, 2), round(v_top * 0.758, 2), round(v_top * 0.985, 2)]
+    if abs(v_top - 0.66) < 1e-4:
+        speeds = [0.30, 0.50, 0.65]
+    cases = [(k0, s) for s in speeds] + [(k1, s) for s in speeds]
     var_data = {}
     for variant in ("clean", "noisy"):
         cfg = make_v3_eval_cfg(base_cfg, mode="NOMINAL_1.45", mixed_terrain=False)
@@ -252,7 +236,7 @@ def eval_benchmark2_cruise(policy, base_cfg):
             cfg["sensors"]["bias_std"] = [0.0] * 13
             cfg["sensors"]["spatial_bias_std"] = [0.0] * 10
         env = we.MujocoWarpWheelLeg(cfg, num_envs=6, seed=42, episode_seconds=10.5, device="cuda:0", training=False)
-        locks = [DriveLocks() for _ in range(6)]
+        locks = [DriveLocks(radius=spec.wheel_radius_m, signs=spec.wheel_forward_signs) for _ in range(6)]
         v_hist, p_hist = [], []
         alive = np.ones(6, dtype=bool)
         with torch.inference_mode():
@@ -265,7 +249,7 @@ def eval_benchmark2_cruise(policy, base_cfg):
                 t_list = []
                 for i, (L_m, vx_c) in enumerate(cases):
                     vx_l, yaw_l = locks[i].update(vx_c if k >= 120 else 0.0, 0.0, *sensors[i][:3], 0.01, True, True, *sensors[i][3:])
-                    t_list.append([vx_l, 0.0, yaw_l, L_m if k >= 30 else 0.090])
+                    t_list.append([vx_l, 0.0, yaw_l, L_m if k >= 30 else nom_leg])
                 env.targets.copy_(env.targets.new_tensor(t_list))
                 _, _, _, done, info = env.step(policy.act_inference(env.get_observations()[0]))
                 alive &= ~done.cpu().numpy()
@@ -293,9 +277,14 @@ def eval_benchmark2_cruise(policy, base_cfg):
     )
 
 
-def eval_benchmark2b_damping(policy, base_cfg):
-    """Benchmark 2B: Mid-cruise impulse rocking damping and Up-10mm -> Down-20mm post-step settling."""
-    imp_cases = [(0.090, 0.45), (0.090, 0.65), (0.100, 0.45), (0.100, 0.65)]
+def eval_benchmark2b_damping(policy, spec, base_cfg):
+    """Benchmark 2B: Mid-cruise impulse rocking damping."""
+    env_env = resolve_height_envelope(base_cfg["commands"])
+    k0, k1, _ = env_env["leg_knots_m"]
+    v_hi = env_env["vx_max_m_s"][1]
+    s_lo, s_hi = (0.45, 0.65) if abs(v_hi - 0.66) < 1e-4 else (round(v_hi * 0.68, 2), round(v_hi * 0.98, 2))
+    nom_leg = float(base_cfg["env"]["initial_leg_length"])
+    imp_cases = [(k0, s_lo), (k0, s_hi), (k1, s_lo), (k1, s_hi)]
     cfg = make_v3_eval_cfg(base_cfg, mode="NOMINAL_1.45", mixed_terrain=False)
     cfg["domain_randomization"] = {"randomize_env0": False}
     cfg["execution_randomization"] = {"randomize_env0": False}
@@ -307,7 +296,7 @@ def eval_benchmark2b_damping(policy, base_cfg):
     cfg["sensors"]["wheel_angle_bias_std"] = 0.0
 
     env = we.MujocoWarpWheelLeg(cfg, num_envs=4, seed=42, episode_seconds=10.0, device="cuda:0", training=False)
-    locks = [DriveLocks() for _ in range(4)]
+    locks = [DriveLocks(radius=spec.wheel_radius_m, signs=spec.wheel_forward_signs) for _ in range(4)]
     alive = np.ones(4, dtype=bool)
     p_tr = np.zeros((800, 4), np.float32)
     v_tr = np.zeros((800, 4), np.float32)
@@ -325,7 +314,7 @@ def eval_benchmark2b_damping(policy, base_cfg):
             t_list = []
             for i, (L_m, vx_c) in enumerate(imp_cases):
                 vx_l, yaw_l = locks[i].update(vx_c if k >= 80 else 0.0, 0.0, *sensors[i][:3], 0.01, True, True, *sensors[i][3:])
-                t_list.append([vx_l, 0.0, yaw_l, L_m if k >= 20 else 0.090])
+                t_list.append([vx_l, 0.0, yaw_l, L_m if k >= 20 else nom_leg])
             env.targets.copy_(env.targets.new_tensor(t_list))
             _, _, _, done, info = env.step(policy.act_inference(env.get_observations()[0]))
             alive &= ~done.cpu().numpy()
@@ -352,13 +341,19 @@ def eval_benchmark2b_damping(policy, base_cfg):
     )
 
 
-def eval_benchmark3_high_leg_brake(policy, base_cfg):
-    """Benchmark 3: 12/12 L=0.105m max-speed sudden release braking across mass/CoM/friction stress."""
+def eval_benchmark3_high_leg_brake(policy, spec, base_cfg):
+    """Benchmark 3: 12/12 max-leg max-speed sudden release braking across mass/CoM/friction stress."""
+    env_env = resolve_height_envelope(base_cfg["commands"])
+    leg_max = env_env["leg_knots_m"][2]
+    nom_leg = float(base_cfg["env"]["initial_leg_length"])
+    rc_max = max(0.80, env_env["vx_max_m_s"][0] * 1.15)
+    soft_lo = float(base_cfg["rainforce"].get("wheel_soft_limit_start_rad_s") or 30.0)
+    m0 = spec.total_mass_kg
     specs = [
-        (+1.0, 1.454,   0.0, 0.90), (+1.0, 1.350,  -8.0, 0.60), (+1.0, 1.650,  +8.0, 0.90),
-        (+1.0, 1.550, -10.0, 0.50), (+1.0, 1.454, +10.0, 0.55), (+1.0, 1.650,   0.0, 0.50),
-        (-1.0, 1.454,   0.0, 0.90), (-1.0, 1.350,  +8.0, 0.60), (-1.0, 1.650,  -8.0, 0.90),
-        (-1.0, 1.550, +10.0, 0.50), (-1.0, 1.454, -10.0, 0.55), (-1.0, 1.650,   0.0, 0.50),
+        (+1.0, m0 * 1.00,   0.0, 0.90), (+1.0, m0 * 0.93,  -8.0, 0.60), (+1.0, m0 * 1.135, +8.0, 0.90),
+        (+1.0, m0 * 1.066, -10.0, 0.50), (+1.0, m0 * 1.00, +10.0, 0.55), (+1.0, m0 * 1.135,  0.0, 0.50),
+        (-1.0, m0 * 1.00,   0.0, 0.90), (-1.0, m0 * 0.93,  +8.0, 0.60), (-1.0, m0 * 1.135, -8.0, 0.90),
+        (-1.0, m0 * 1.066, +10.0, 0.50), (-1.0, m0 * 1.00, -10.0, 0.55), (-1.0, m0 * 1.135,  0.0, 0.50),
     ]
     cfg = make_v3_eval_cfg(base_cfg, mode="NOMINAL_1.45", mixed_terrain=False)
     cfg["domain_randomization"] = {"randomize_env0": False}
@@ -367,15 +362,15 @@ def eval_benchmark3_high_leg_brake(policy, base_cfg):
     env.reset()
     base_x0 = float(env.model.body_ipos[env.base, 0])
     base_m0 = float(env.model.body_mass[env.base])
-    non_base_m = 1.4538 - base_m0
+    non_base_m = float(env.model.body_mass.sum()) - base_m0
     for i, (_, m_kg, com_mm, mu_f) in enumerate(specs):
         env.models[i].body_ipos[env.base, 0] = base_x0 + com_mm * 1e-3
-        env.models[i].body_mass[env.base] = m_kg - non_base_m
+        env.models[i].body_mass[env.base] = max(0.05, m_kg - non_base_m)
         for gid in env.friction_contact_geoms:
             env.models[i].geom_friction[gid, 0] = mu_f
     env.physics.sync_models(torch.arange(12, device="cuda:0"), recompute_constants=True)
 
-    locks = [DriveLocks() for _ in range(12)]
+    locks = [DriveLocks(radius=spec.wheel_radius_m, signs=spec.wheel_forward_signs) for _ in range(12)]
     alive = np.ones(12, dtype=bool)
     mp = np.zeros(12, np.float64)
     mw = np.zeros(12, np.float64)
@@ -388,9 +383,9 @@ def eval_benchmark3_high_leg_brake(policy, base_cfg):
             ], 1).tolist()
             t_list = []
             for i, (sgn, _, _, _) in enumerate(specs):
-                rc_v = sgn * 0.80 if (150 <= k < 600) else 0.0
+                rc_v = sgn * rc_max if (150 <= k < 600) else 0.0
                 vx_l, yaw_l = locks[i].update(rc_v, 0.0, *sensors[i][:3], 0.01, True, True, *sensors[i][3:])
-                t_list.append([vx_l, 0.0, yaw_l, 0.105 if k >= 30 else 0.090])
+                t_list.append([vx_l, 0.0, yaw_l, leg_max if k >= 30 else nom_leg])
             env.targets.copy_(env.targets.new_tensor(t_list))
             _, _, _, done, info = env.step(policy.act_inference(env.get_observations()[0]))
             if k >= 600:
@@ -400,7 +395,7 @@ def eval_benchmark3_high_leg_brake(policy, base_cfg):
                 es = np.abs(info["balance"]["linear"][:, 0].cpu().numpy())
             alive &= ~done.cpu().numpy()
     env.close()
-    ok = [bool(alive[i] and mp[i] < 16.0 and mw[i] < 30.0 and es[i] < 0.05) for i in range(12)]
+    ok = [bool(alive[i] and mp[i] < 16.0 and mw[i] < soft_lo and es[i] < 0.05) for i in range(12)]
     return dict(
         passed=sum(ok) == 12,
         ok_count=int(sum(ok)),
@@ -416,18 +411,21 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Run WheelLeg V3 acceptance benchmarks (Symmetry, Cruise, Dead-Beat, High-Leg Brake).")
     ap.add_argument("--checkpoint", type=Path, default=REPO_ROOT / "exports/wheelleg_v3/policy.pt")
     ap.add_argument("--recipe", type=Path, default=DEFAULT_RECIPE)
+    ap.add_argument("--robot", type=str, default=None, help="Optional robot override (name or JSON path).")
     ap.add_argument("--report", type=Path, default=None)
     args = ap.parse_args(argv)
 
-    env_cfg, _ = load_v3_recipe(args.recipe)
+    env_cfg, _ = load_v3_recipe(args.recipe, {"robot": args.robot} if args.robot else None)
+    policy, state = load_policy(args.checkpoint)
+    if args.robot is None and state.get("environment_config", {}).get("robot"):
+        env_cfg["robot"] = state["environment_config"]["robot"]
     spec = resolve_robot_spec(env_cfg["robot"])
-    policy, _ = load_policy(args.checkpoint)
 
     t0 = time.perf_counter()
     b1 = eval_benchmark1_symmetry(policy, spec, env_cfg)
-    b2 = eval_benchmark2_cruise(policy, env_cfg)
-    b2b = eval_benchmark2b_damping(policy, env_cfg)
-    b3 = eval_benchmark3_high_leg_brake(policy, env_cfg)
+    b2 = eval_benchmark2_cruise(policy, spec, env_cfg)
+    b2b = eval_benchmark2b_damping(policy, spec, env_cfg)
+    b3 = eval_benchmark3_high_leg_brake(policy, spec, env_cfg)
     report = dict(
         checkpoint=str(args.checkpoint),
         wall_s=round(time.perf_counter() - t0, 1),

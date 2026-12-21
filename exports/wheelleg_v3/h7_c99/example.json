@@ -1,5 +1,6 @@
 {
   "model": "wheelleg_v3",
+  "robot": "wheelleg_cad",
   "checkpoint": "policy.pt",
   "checkpoint_sha256": "f568e454dd0024156f8685f9a1a908a9e0fe25708e05c7e92e331c63896e1c4b",
   "nominal_input": {

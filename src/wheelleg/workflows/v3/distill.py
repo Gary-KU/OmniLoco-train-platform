@@ -47,6 +47,7 @@ def compute_gated_residual(
 def collect_diverse_obs(
     teacher,
     env_cfg: dict,
+    spec,
     *,
     rollout_kp: float = 4.8,
     p0_rad: float = 0.042,
@@ -101,15 +102,17 @@ def collect_diverse_obs(
         f_syn[2 * n3 :, 2] = 0.0
         f_syn[2 * n3 :, 3:6] = projected_gravity(p_syn[2 * n3 :], torch.zeros_like(p_syn[2 * n3 :]))
 
+        leg_lo, leg_hi = (float(x) for x in env_cfg["commands"].get("leg_length_range", spec.leg_length_range_m))
+        w_scale = float(env_cfg["rainforce"].get("wheel_velocity_scale_rad_s", 10.0))
         f_syn[:, 6] = vx_all * 2.0
         f_syn[:, 7] = ((torch.rand(n_syn, device=device, generator=g) - 0.5) * 3.00) * 0.25
         f_syn[2 * n3 :, 7] = 0.0
-        f_syn[:, 8] = (0.085 + torch.rand(n_syn, device=device, generator=g) * 0.020) * 5.0
-        w_syn = (vx_all + (torch.randn(n_syn, device=device, generator=g) * 0.12)) / 0.0325
-        f_syn[:, 17] = -w_syn * 0.05
-        f_syn[:, 18] = +w_syn * 0.05
-        f_syn[:, 23] = w_syn / 10.0
-        f_syn[:, 24] = w_syn / 10.0
+        f_syn[:, 8] = (leg_lo + torch.rand(n_syn, device=device, generator=g) * (leg_hi - leg_lo)) * 5.0
+        w_syn = (vx_all + (torch.randn(n_syn, device=device, generator=g) * 0.12)) / max(spec.wheel_radius_m, 1e-4)
+        f_syn[:, 17] = spec.wheel_forward_signs[0] * w_syn * 0.05
+        f_syn[:, 18] = spec.wheel_forward_signs[1] * w_syn * 0.05
+        f_syn[:, 23] = w_syn / w_scale
+        f_syn[:, 24] = w_syn / w_scale
         obs_chunks.append(f_syn.repeat(1, 5))
 
     env.close()
@@ -130,6 +133,7 @@ def distill_checkpoint(
     sat_rad: float = 0.16,
     steps: int = 1500,
     recipe_path: Path = DEFAULT_RECIPE,
+    robot: str | None = None,
     device: str = "cuda:0",
 ):
     src_state = torch.load(src_ckpt, map_location=device, weights_only=False)
@@ -139,9 +143,13 @@ def distill_checkpoint(
     teacher.eval()
 
     env_cfg, _ = load_v3_recipe(recipe_path)
+    if robot is not None:
+        env_cfg["robot"] = str(robot)
+    elif "environment_config" in src_state and src_state["environment_config"].get("robot"):
+        env_cfg["robot"] = src_state["environment_config"]["robot"]
     spec = resolve_robot_spec(env_cfg["robot"])
     obs_bank = collect_diverse_obs(
-        teacher, env_cfg, p0_rad=p0_rad, p0_slope=p0_slope, v0_ms=v0_ms, sat_rad=sat_rad, device=device
+        teacher, env_cfg, spec, p0_rad=p0_rad, p0_slope=p0_slope, v0_ms=v0_ms, sat_rad=sat_rad, device=device
     )
 
     student = make_policy(125, 6, device, tc, num_critic_obs=58)
@@ -193,7 +201,10 @@ def distill_checkpoint(
         mu_chk = student.actor(student.actor_input(obs_bank[:8192], lat_sym[:8192]))
         hip_rmse = float((mu_chk[:, :4] - mu_tgt[:8192, :4]).square().mean().sqrt())
         whl_rmse = float((mu_chk[:, 4:6] - mu_tgt[:8192, 4:6]).square().mean().sqrt())
-        dl, da = probe_open_loop_symmetry(student, spec, device=device)
+        hip_scale = float(env_cfg["rainforce"]["hip_position_scale_rad"])
+        leg_lo, leg_hi = (float(x) for x in env_cfg["commands"].get("leg_length_range", spec.leg_length_range_m))
+        probe_legs = (leg_lo + 0.25 * (leg_hi - leg_lo), leg_lo + 0.75 * (leg_hi - leg_lo), leg_hi)
+        dl, da = probe_open_loop_symmetry(student, spec, hip_scale=hip_scale, device=device, leg_lengths=probe_legs)
         print(
             f"[DeadBeatDistill kp={kp_add:.1f}] hip_rmse={hip_rmse:.5f} whl_rmse={whl_rmse:.5f} "
             f"OL_sym dL={dl:.4f} mm dAng={da:.4f} deg -> {out_path}",
@@ -223,6 +234,7 @@ def main(argv=None):
     ap.add_argument("--checkpoint", type=Path, required=True)
     ap.add_argument("--output", type=Path, default=REPO_ROOT / "logs/wheelleg_v3/model_deadbeat.pt")
     ap.add_argument("--recipe", type=Path, default=DEFAULT_RECIPE)
+    ap.add_argument("--robot", type=str, default=None)
     ap.add_argument("--kp-add", type=float, default=5.6)
     ap.add_argument("--p0-rad", type=float, default=0.042)
     ap.add_argument("--p0-slope", type=float, default=-0.006)
@@ -240,6 +252,7 @@ def main(argv=None):
         sat_rad=args.sat_rad,
         steps=args.steps,
         recipe_path=args.recipe,
+        robot=args.robot,
     )
 
 

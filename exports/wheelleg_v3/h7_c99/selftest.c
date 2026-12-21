@@ -5,7 +5,7 @@
 /* Non-reentrant, isolated dummy input. No motor, CAN or production state access. */
 bool wl_selftest(WLTest *out,uint32_t (*cycles)(void)){
     static WLPolicy state;
-    static const WLInput x={.leg_cmd=.09f,.hip_q={.41325224715f,-.41354773572f,-.41354773572f,.41325224715f}};
+    static const WLInput x={.leg_cmd=0.09f,.hip_q={0.41325224715f, -0.41354773572f, -0.41354773572f, 0.41325224715f}};
     WLOutput r;
     if(!out||!cycles)return false;
     *out=(WLTest){0};

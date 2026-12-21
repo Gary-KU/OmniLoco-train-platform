@@ -175,6 +175,133 @@ class WheelLegV3ContractTests(unittest.TestCase):
                 worst = max(worst, err)
             self.assertLess(worst, 2e-6)
 
+    def test_custom_large_robot_end_to_end_v3_contracts_and_c99_export(self):
+        """A completely different 4.2 kg five-bar robot trains/exports to C99 without code edits."""
+        if shutil.which("gcc") is None:
+            self.skipTest("gcc not available")
+        from dataclasses import replace
+        import json
+        from wheelleg.core.control.commands import resolve_height_envelope
+        from wheelleg.core.control.execution import RainForceExecution
+        from wheelleg.core.control.leg_control import hip_targets
+        from wheelleg.core.control.rainforce import RainForceConfig, action_contract
+        from wheelleg.learning.policy import make_policy
+        from wheelleg.workflows.v3.export_h7 import export_package
+        from wheelleg.workflows.v3.train import load_v3_recipe
+
+        large_robot = replace(
+            resolve_robot_spec(str(REPO_ROOT / "configs/wheelleg/robot.json")),
+            name="custom_large_4kg_wheelleg",
+            upper_m=0.10,
+            lower_m=0.20,
+            hip_span_m=0.08,
+            hip_down_m=0.0,
+            wheel_radius_m=0.06,
+            wheel_track_m=0.36,
+            wheel_forward_signs=(1.0, -1.0),
+            leg_length_range_m=(0.14, 0.24),
+            total_mass_kg=4.2,
+            default_support_force_n=18.0,
+            hip_peak_nm=2.0,
+            hip_continuous_nm=1.0,
+            hip_peak_duration_s=3.0,
+            wheel_peak_nm=0.60,
+        )
+
+        env_cfg, train_cfg = load_v3_recipe()
+        env_cfg["env"]["initial_leg_length"] = 0.16
+        env_cfg["commands"]["leg_length_range"] = [0.14, 0.24]
+        env_cfg["commands"]["forward_speed_range"] = [-1.4, 1.4]
+        env_cfg["commands"]["yaw_speed_range"] = [-2.5, 2.5]
+        env_cfg["commands"]["linear_acceleration"] = 0.90
+        env_cfg["commands"]["linear_stop_deceleration"] = 1.10
+        env_cfg["commands"]["vx_tau_s"] = 0.16
+        env_cfg["commands"]["height_envelope"] = {
+            "leg_knots_m": [0.16, 0.20, 0.24],
+            "vx_max_m_s": [1.40, 1.15, 0.85],
+            "accel_m_s2": [0.90, 0.75, 0.55],
+            "stop_decel_m_s2": [1.10, 0.85, 0.60],
+            "yaw_cap_max_rad_s": 2.5,
+        }
+        env_cfg["control"]["leg_kp"] = 6.0
+        env_cfg["control"]["leg_kd"] = 0.08
+        env_cfg["control"]["leg_differential_kd"] = 0.06
+        env_cfg["control"]["leg_feedforward_force"] = 18.0
+        env_cfg["rainforce"].update(
+            hip_kt_nm_a=0.30,
+            hip_iq_limit_a=12.0,
+            hip_iq_slew_a_s=400.0,
+            wheel_velocity_kd_nm_s_rad=0.04,
+            wheel_kt_nm_a=0.15,
+            wheel_budget_end_nm=0.60,
+            wheel_soft_limit_start_rad_s=45.0,
+            wheel_soft_limit_end_rad_s=55.0,
+            wheel_guard_rad_s=65.0,
+        )
+
+        # 1. RainForceConfig & Execution respect custom high-power motor limits & flipped wheel signs.
+        rf_cfg = RainForceConfig(**env_cfg["rainforce"])
+        self.assertEqual(rf_cfg.hip_iq_limit_a, 12.0)
+        self.assertEqual(rf_cfg.wheel_budget_end_nm, 0.60)
+        chain = RainForceExecution(2, 0.0005, env_cfg["rainforce"], device="cpu", robot=large_robot)
+        self.assertAlmostEqual(chain.contract.hip_peak_nm, 2.0)
+        self.assertAlmostEqual(chain.contract.hip_continuous_nm, 1.0)
+        q = torch.zeros(2, 6)
+        q[:, :4] = hip_targets(torch.full((2,), 0.16), robot=large_robot)
+        v = torch.zeros(2, 6)
+        sensors = torch.zeros(2, 13)
+        chain.reset(torch.tensor([0, 1]), q, v, sensors)
+        chain.contract.elapsed.fill_(2.0)
+        actions = torch.tensor([[1.0, -1.0, 1.0, -1.0, 2.0, 2.0]]).repeat(2, 1)
+        cmd = torch.tensor([[0.0, 0.0, 0.0, 0.16]]).repeat(2, 1)
+        chain.prepare(actions, sensors, q, v, env_cfg["control"], torch.zeros(2, 4, dtype=torch.bool), cmd, cmd)
+        self.assertGreater(float(chain.last["hip_torque_limited_nm"].abs().max()), 0.70)
+        self.assertGreater(float(chain.last["allocated_forward_nm"].abs().max()), 0.25)
+
+        # 2. HeightAdaptiveSlew matches custom 3-knot envelope.
+        env_env = resolve_height_envelope(env_cfg["commands"])
+        slew = HeightAdaptiveSlew(
+            1, "cpu", vx_tau_s=0.16, leg_min_m=0.14, leg_max_m=0.24, yaw_accel=3.5, leg_rate=0.01, envelope=env_env
+        )
+        cur = torch.tensor([[0.0, 0.0, 0.0, 0.24]])
+        for _ in range(500):
+            cur = slew.step(cur, torch.tensor([[2.0, 0.0, 0.0, 0.24]]), 0.01)
+        self.assertAlmostEqual(float(cur[0, 0]), 0.85, places=2)
+
+        # 3. End-to-end C99 export (dynamic IK, soft-limit, cmd_slew, selftest, 1281+512+6000 checks).
+        torch.manual_seed(7)
+        policy = make_policy(125, 6, "cpu", train_cfg["policy"], num_critic_obs=58)
+        contract = action_contract(env_cfg["rainforce"], environment_config=env_cfg)
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            ckpt = td_p / "large_robot.pt"
+            torch.save(
+                {
+                    "model_state_dict": policy.state_dict(),
+                    "training_config": train_cfg,
+                    "environment_config": env_cfg,
+                    "legged_gym_env_config": env_cfg,
+                    "policy_action_contract": contract,
+                },
+                ckpt,
+            )
+            out_dir = td_p / "c99_out"
+            export_package(
+                ckpt,
+                out_dir,
+                model_name="custom_large_v3",
+                zip_path=None,
+                robot_spec=large_robot,
+                check_symmetry=False,
+            )
+            manifest = json.loads((out_dir / "manifest.json").read_text())
+            self.assertEqual(manifest["robot"]["name"], "custom_large_4kg_wheelleg")
+            self.assertAlmostEqual(manifest["robot"]["wheel_radius_m"], 0.06)
+            self.assertEqual(manifest["robot"]["wheel_forward_signs"], [1.0, -1.0])
+            self.assertLess(manifest["adapter_errors"]["hip_rad"], 1e-4)
+            self.assertLess(manifest["adapter_errors"]["wheel_rad_s"], 1e-4)
+            self.assertLess(manifest["cmd_slew"]["max_abs_error"], 5e-6)
+
 
 if __name__ == "__main__":
     unittest.main()

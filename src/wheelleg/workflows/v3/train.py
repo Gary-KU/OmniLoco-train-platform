@@ -39,6 +39,8 @@ def load_v3_recipe(recipe_path: Path = DEFAULT_RECIPE, overrides: dict | None = 
     env_cfg = deepcopy(raw["env"])
     train_cfg = deepcopy(raw["train"])
     if overrides:
+        if overrides.get("robot") is not None:
+            env_cfg["robot"] = str(overrides["robot"])
         if overrides.get("num_envs") is not None:
             env_cfg["env"]["num_envs"] = int(overrides["num_envs"])
         if overrides.get("seed") is not None:
@@ -70,12 +72,15 @@ def load_v3_recipe(recipe_path: Path = DEFAULT_RECIPE, overrides: dict | None = 
     return env_cfg, train_cfg
 
 
-def probe_open_loop_symmetry(policy, spec, hip_scale: float = 0.35, device: str = "cuda:0"):
+def probe_open_loop_symmetry(policy, spec, hip_scale: float = 0.35, device: str = "cuda:0", leg_lengths=None):
     """Measure max open-loop static L/R leg length & angle asymmetry across pitch in [-2, +3.5] deg."""
+    if leg_lengths is None:
+        lo, hi = spec.leg_length_range_m
+        leg_lengths = (lo + 0.25 * (hi - lo), lo + 0.75 * (hi - lo), hi) if abs(lo - 0.08) > 1e-4 else (0.090, 0.100, 0.105)
     max_dl_mm = 0.0
     max_da_deg = 0.0
     with torch.no_grad():
-        for leg_m in (0.090, 0.100, 0.105):
+        for leg_m in leg_lengths:
             ik_q = hip_targets(torch.tensor([leg_m], device=device), robot=spec)
             for p_deg in (-2.0, 0.0, 1.6, 2.0, 3.5):
                 f = torch.zeros(1, 25, device=device)
@@ -92,9 +97,11 @@ def probe_open_loop_symmetry(policy, spec, hip_scale: float = 0.35, device: str 
     return max_dl_mm, max_da_deg
 
 
-def distill_symmetric_init(trainer, env, spec, device: str = "cuda:0"):
+def distill_symmetric_init(trainer, env, spec, device: str = "cuda:0", *, hip_scale: float = 0.35, leg_range=(0.085, 0.105)):
     """Project inherited weights onto exact L/R mirror symmetry before Critic warmup."""
     ref = deepcopy(trainer.policy).eval()
+    leg_lo, leg_hi = float(leg_range[0]), float(leg_range[1])
+    probe_legs = (leg_lo + 0.25 * (leg_hi - leg_lo), leg_lo + 0.75 * (leg_hi - leg_lo), leg_hi)
 
     def sym_teacher(obs_b):
         obs_m = reflect_obs(obs_b)
@@ -105,7 +112,7 @@ def distill_symmetric_init(trainer, env, spec, device: str = "cuda:0"):
         mu2 = reflect_action(ref.actor(ref.actor_input(obs_m, lat2)))
         return lat_sym, 0.5 * (mu1 + mu2)
 
-    dl0, da0 = probe_open_loop_symmetry(trainer.policy, spec, device=device)
+    dl0, da0 = probe_open_loop_symmetry(trainer.policy, spec, hip_scale=hip_scale, device=device, leg_lengths=probe_legs)
     print(f"[SymDistill] Before: max_dL={dl0:.3f} mm, max_dAng={da0:.3f} deg", flush=True)
 
     collected = []
@@ -125,7 +132,7 @@ def distill_symmetric_init(trainer, env, spec, device: str = "cuda:0"):
         f_syn[:, 3:6] = projected_gravity(p_syn, r_syn)
         f_syn[:, 6] = ((torch.rand(n_syn, device=device, generator=g) - 0.5) * 1.40) * 2.0
         f_syn[:, 7] = ((torch.rand(n_syn, device=device, generator=g) - 0.5) * 2.40) * 0.25
-        f_syn[:, 8] = (0.085 + torch.rand(n_syn, device=device, generator=g) * 0.020) * 5.0
+        f_syn[:, 8] = (leg_lo + torch.rand(n_syn, device=device, generator=g) * (leg_hi - leg_lo)) * 5.0
         half = n_syn // 2
         f_syn[:half, 0] = 0.0
         f_syn[:half, 2] = 0.0
@@ -158,14 +165,16 @@ def distill_symmetric_init(trainer, env, spec, device: str = "cuda:0"):
     if trainer.algorithm.extra_optimizer is not None:
         trainer.algorithm.extra_optimizer.state.clear()
 
-    dl1, da1 = probe_open_loop_symmetry(trainer.policy, spec, device=device)
+    dl1, da1 = probe_open_loop_symmetry(trainer.policy, spec, hip_scale=hip_scale, device=device, leg_lengths=probe_legs)
     print(f"[SymDistill] After: max_dL={dl1:.4f} mm, max_dAng={da1:.4f} deg", flush=True)
     return full_bank
 
 
-def wrap_symmetric_save(trainer, spec, base_bank, policy_cfg, device: str = "cuda:0"):
+def wrap_symmetric_save(trainer, spec, base_bank, policy_cfg, device: str = "cuda:0", *, hip_scale: float = 0.35, leg_range=(0.085, 0.105)):
     """Project each saved checkpoint copy onto exact L/R mirror symmetry without perturbing live PPO."""
     orig_save = trainer.save
+    leg_lo, leg_hi = float(leg_range[0]), float(leg_range[1])
+    probe_legs = (leg_lo + 0.25 * (leg_hi - leg_lo), leg_lo + 0.75 * (leg_hi - leg_lo), leg_hi)
     ref = make_policy(125, 6, device, policy_cfg, num_critic_obs=58).eval()
     sym_pol = make_policy(125, 6, device, policy_cfg, num_critic_obs=58).train()
 
@@ -208,7 +217,7 @@ def wrap_symmetric_save(trainer, spec, base_bank, policy_cfg, device: str = "cud
             (l_e + l_a).backward()
             opt.step()
 
-        dl_s, da_s = probe_open_loop_symmetry(sym_pol.eval(), spec, device=device)
+        dl_s, da_s = probe_open_loop_symmetry(sym_pol.eval(), spec, hip_scale=hip_scale, device=device, leg_lengths=probe_legs)
         print(f"[SymSave] {Path(checkpoint).name}: max_dL={dl_s:.4f} mm, max_dAng={da_s:.4f} deg", flush=True)
         trainer.policy.load_state_dict(sym_pol.state_dict(), strict=True)
         try:
@@ -222,6 +231,7 @@ def wrap_symmetric_save(trainer, spec, base_bank, policy_cfg, device: str = "cud
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Train WheelLeg V3 (1 kHz inner loop, mirror symmetry, mixed terrain).")
     ap.add_argument("--recipe", type=Path, default=DEFAULT_RECIPE)
+    ap.add_argument("--robot", type=str, default=None, help="Optional robot name (configs/<name>/robot.json) or JSON path.")
     ap.add_argument("--checkpoint", type=Path, default=None, help="Optional warm-start checkpoint (.pt).")
     ap.add_argument("--iterations", type=int, default=200)
     ap.add_argument("--num-envs", type=int, default=256)
@@ -285,6 +295,10 @@ def main(argv=None):
     trainer.algorithm.mirror_enabled = True
     trainer.algorithm.mirror_config = dict(DEFAULT_MIRROR_CFG)
 
+    hip_scale = float(env_cfg["rainforce"]["hip_position_scale_rad"])
+    leg_range = tuple(float(x) for x in env_cfg["commands"].get("leg_length_range", spec.leg_length_range_m))
+    probe_legs = (leg_range[0] + 0.25 * (leg_range[1] - leg_range[0]), leg_range[0] + 0.75 * (leg_range[1] - leg_range[0]), leg_range[1])
+
     if args.checkpoint is not None:
         source = torch.load(args.checkpoint, map_location="cuda:0", weights_only=False)
         trainer.policy.load_state_dict(source["model_state_dict"], strict=True)
@@ -296,15 +310,15 @@ def main(argv=None):
             env.curriculum.level = len(env.curriculum.limits) - 1
         trainer.iteration = int(source.get("iter", 0))
         trainer.total_steps = int(source.get("total_steps", 0))
-        base_bank = distill_symmetric_init(trainer, env, spec)
-        wrap_symmetric_save(trainer, spec, base_bank, train_cfg["policy"])
+        base_bank = distill_symmetric_init(trainer, env, spec, hip_scale=hip_scale, leg_range=leg_range)
+        wrap_symmetric_save(trainer, spec, base_bank, train_cfg["policy"], hip_scale=hip_scale, leg_range=leg_range)
 
     trainer.save(log_dir / f"model_{trainer.iteration}.pt")
     try:
         if args.checkpoint is not None and args.warmup_blocks > 0:
             guarded_prepare(trainer, args.warmup_blocks)
         trainer.learn(args.iterations, init_at_random_ep_len=False)
-        dl_end, da_end = probe_open_loop_symmetry(trainer.policy, spec)
+        dl_end, da_end = probe_open_loop_symmetry(trainer.policy, spec, hip_scale=hip_scale, leg_lengths=probe_legs)
         print(f"WHEELLEG_V3_DONE final_iter={trainer.iteration} max_dL={dl_end:.4f} mm max_dAng={da_end:.4f} deg log={log_dir}", flush=True)
     finally:
         env.close()

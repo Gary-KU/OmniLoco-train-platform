@@ -9,6 +9,7 @@ from wheelleg.core.control.base_execution import make_execution
 from wheelleg.core.control.commands import (
     HeightAdaptiveSlew,
     height_adaptive_envelope,
+    resolve_height_envelope,
     motion_command_start_steps,
     slew_commands,
 )
@@ -148,10 +149,11 @@ class SpatialTask:
         self.command_targets = self.targets
         self.v3_slew = (HeightAdaptiveSlew(num_envs, self.device,
             vx_tau_s=float(config['commands'].get('vx_tau_s', 0.20)),
-            leg_min_m=float(config['commands'].get('leg_length_range', [0.085, 0.105])[0]),
-            leg_max_m=float(config['commands'].get('leg_length_range', [0.085, 0.105])[1]),
+            leg_min_m=float(config['commands'].get('leg_length_range', self.robot.leg_length_range_m)[0]),
+            leg_max_m=float(config['commands'].get('leg_length_range', self.robot.leg_length_range_m)[1]),
             yaw_accel=float(config['commands'].get('yaw_acceleration', 3.5)),
-            leg_rate=float(config['commands'].get('leg_length_rate', 0.01)))
+            leg_rate=float(config['commands'].get('leg_length_rate', 0.01)),
+            envelope=resolve_height_envelope(config['commands']))
             if config['commands'].get('v3_envelope', False) else None)
         self.budget, self.returns = zeros(num_envs, 4), zeros(num_envs)
         self._prev_forward_v = zeros(num_envs)
@@ -875,7 +877,7 @@ class SpatialTask:
                 fast = (self.lane < fast_lanes) & (self.course[:, 0] == 0)
                 if bool(fast.any()):
                     eff_l = torch.maximum(self.commands[:, 3], self.targets[:, 3])
-                    vmax, _, _ = height_adaptive_envelope(eff_l)
+                    vmax, _, _ = height_adaptive_envelope(eff_l, self.v3_slew.envelope)
                     fast_tgt = torch.clamp(self.targets[:, 0], -vmax, vmax)
                     fast_vx = self.commands[:, 0] + 0.28 * (fast_tgt - self.commands[:, 0])
                     self.commands[:, 0] = torch.where(fast, fast_vx, self.commands[:, 0])

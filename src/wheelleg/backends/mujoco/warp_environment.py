@@ -22,9 +22,9 @@ class MujocoWarpWheelLeg(SpatialTask):
             out_s = draw(self, ids, sampled, previous_vx is None, previous_vx=previous_vx)
             if getattr(self, "v3_slew", None) is not None:
                 eff_l = torch.maximum(self.commands[ids, 3], out_s[:, 3])
-                vmax, _, _ = height_adaptive_envelope(eff_l)
+                vmax, _, _ = height_adaptive_envelope(eff_l, self.v3_slew.envelope)
                 out_s[:, 0] = torch.clamp(out_s[:, 0], -vmax, vmax)
-                cap = (1.8 - out_s[:, 0].abs()).clamp_min(0.0)
+                cap = (self.v3_slew.yaw_cap_max - out_s[:, 0].abs()).clamp_min(0.0)
                 out_s[:, 2] = torch.clamp(out_s[:, 2], -cap, cap)
             return out_s
         return None

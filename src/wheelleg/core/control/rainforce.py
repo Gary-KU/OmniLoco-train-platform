@@ -89,9 +89,9 @@ class RainForceConfig:
             raise ValueError("Use None or a positive wheel slew rate")
         if self.wheel_guard_rad_s is not None and self.wheel_guard_rad_s <= 0:
             raise ValueError("Wheel overspeed protection requires a positive threshold or explicit simulation-only None")
-        if not 0 <= self.wheel_budget_start_nm <= self.wheel_budget_end_nm <= .20:
-            raise ValueError("Wheel startup budget must remain within the 0.20 Nm cap")
-        if self.hip_iq_limit_a > 2.30 or self.allocation not in (
+        if not 0 <= self.wheel_budget_start_nm <= self.wheel_budget_end_nm:
+            raise ValueError("Wheel startup budget requires 0 <= wheel_budget_start_nm <= wheel_budget_end_nm")
+        if self.hip_iq_limit_a <= 0 or self.allocation not in (
                 "differential_first", "common_first"):
             raise ValueError("Invalid current cap or allocation mode")
         if self.action_interface not in ("torque_residual_v1", "position_velocity_v1"):
@@ -243,8 +243,20 @@ class RainForceActuators:
         "allocation": "all30 retained frames verified by independent replay",
     }
 
-    def __init__(self, count, device="cpu", config=None):
+    def __init__(
+        self,
+        count,
+        device="cpu",
+        config=None,
+        *,
+        hip_peak_nm=0.68,
+        hip_continuous_nm=0.32,
+        hip_peak_duration_s=2.0,
+    ):
         self.config = config or RainForceConfig()
+        self.hip_peak_nm = float(hip_peak_nm)
+        self.hip_continuous_nm = float(hip_continuous_nm)
+        self.hip_peak_duration_ms = max(1, round(float(hip_peak_duration_s) * 1000.0))
         self.elapsed = torch.zeros(count, device=device)
         self.initial_hip = torch.zeros(count, 4, device=device)
         self.previous_wheel_nm = torch.zeros(count, 2, device=device)
@@ -360,14 +372,17 @@ class RainForceActuators:
     def limit_hips(self, requested_training_nm, peak_exhausted, active=None):
         c = self.config
         step_ms = round(c.dt * 1000)
-        peak_exhausted = peak_exhausted | (self.hip_overload_ms + step_ms >= 2000)
-        torque_cap = torch.where(peak_exhausted, requested_training_nm.new_full((), .32),
-                                 requested_training_nm.new_full((), .68))
+        peak_ms = getattr(self, "hip_peak_duration_ms", 2000)
+        peak_nm = getattr(self, "hip_peak_nm", 0.68)
+        cont_nm = getattr(self, "hip_continuous_nm", 0.32)
+        peak_exhausted = peak_exhausted | (self.hip_overload_ms + step_ms >= peak_ms)
+        torque_cap = torch.where(peak_exhausted, requested_training_nm.new_full((), cont_nm),
+                                 requested_training_nm.new_full((), peak_nm))
         limited_nm = requested_training_nm.clamp(-torque_cap, torque_cap)
-        counted = requested_training_nm.clamp(-.68, .68).abs() > .320001
+        counted = requested_training_nm.clamp(-peak_nm, peak_nm).abs() > cont_nm + 1e-6
         if active is not None:
             counted &= active[:, None]
-        self.hip_overload_ms += (counted & (self.hip_overload_ms < 2000)).long() * step_ms
+        self.hip_overload_ms += (counted & (self.hip_overload_ms < peak_ms)).long() * step_ms
         # training->joint model [-,-,+,+], then MotorFoc direction [-,-,+,+].
         # Their product is +1 on all four hips (ratios are1 in this build).
         signs = torch.ones_like(requested_training_nm)

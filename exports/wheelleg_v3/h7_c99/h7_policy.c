@@ -14,24 +14,26 @@ bool wl_soft_limit(float nm, float v, float *out) {
     *out = 0.f;
     if (!isfinite(nm) || !isfinite(v)) return false;
     if ((nm > 0.f && v > 0.f) || (nm < 0.f && v < 0.f))
-        nm *= fmaxf(0.f, fminf(1.f, (36.f - fabsf(v)) / 6.f));
+        nm *= fmaxf(0.f, fminf(1.f, (36.0f - fabsf(v)) / 6.0f));
     *out = nm;
     return true;
 }
 
 static void ik(float length, float q[4]) {
-    const float x = .0300097291983f, dy = .0000097451217f;
-    const float u = .05f, l = .105f;
+    const float x = 0.03000972919829512f, dy = 9.74512169997499e-06f;
+    const float u = 0.04999999999999978f, l = 0.10500000000000025f;
     float y = length + dy, z = length - dy;
     float a = sqrtf(x * x + y * y), b = sqrtf(x * x + z * z);
-    q[0] = q[3] = atan2f(y, x) + acosf(clip((a * a + u * u - l * l) / (2.f * a * u), 1.f)) - 2.35619449f;
-    q[1] = q[2] = atan2f(z, -x) - acosf(clip((b * b + u * u - l * l) / (2.f * b * u), 1.f)) - .785398163f;
+    float q1 = atan2f(y, x) + acosf(clip((a * a + u * u - l * l) / (2.f * a * u), 1.f)) - 2.356194490192345f;
+    float q4 = atan2f(z, -x) - acosf(clip((b * b + u * u - l * l) / (2.f * b * u), 1.f)) - 0.7853981633974483f;
+    q[0] = q[3] = q1;
+    q[1] = q[2] = q4;
 }
 
 bool wl_step(WLPolicy *p, const WLInput *in, WLOutput *out) {
     if (!p || !in || !out) goto fail;
     if (!isfinite(in->pitch) || !isfinite(in->roll) || !isfinite(in->leg_cmd) ||
-        in->leg_cmd < .085f || in->leg_cmd > .110f) goto fail;
+        in->leg_cmd < 0.085f || in->leg_cmd > 0.11f) goto fail;
     float frame[25], cp = cosf(in->pitch);
     for (int j = 0; j < 3; j++) frame[j] = in->gyro[j] * .25f;
     frame[3] = sinf(in->pitch);

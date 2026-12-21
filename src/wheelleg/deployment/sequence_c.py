@@ -70,7 +70,7 @@ def network(name, module, sizes):
         '    float tmp[2][128];',*calls,'}'])
 
 
-def verify(folder, policy, contract):
+def verify(folder, policy, contract, *, wheel_radius_m=None, wheel_signs=None):
     rng=np.random.default_rng(42)
     x=np.vstack([np.zeros((1,125)),rng.normal(size=(1024,125)),
                  rng.uniform(-5,5,(256,125))]).astype(np.float32)
@@ -119,11 +119,15 @@ def verify(folder, policy, contract):
                 rates(inp[:6],inp[6],out)
                 if np.any(out):
                     raise ValueError('Nonfinite input propagated to wheel targets')
-        result['drive_locks']=verify_locks(lib)
+        result['drive_locks']=verify_locks(
+            lib,
+            wheel_radius_m=CFG.wheel_radius_m if wheel_radius_m is None else float(wheel_radius_m),
+            wheel_signs=CFG.wheel_signs if wheel_signs is None else tuple(float(s) for s in wheel_signs),
+        )
     return len(x),result
 
 
-def verify_locks(lib):
+def verify_locks(lib,*,wheel_radius_m=CFG.wheel_radius_m,wheel_signs=CFG.wheel_signs):
 
     f,b,d=ctypes.c_float,ctypes.c_bool,ctypes.c_double
     class State(ctypes.Structure):
@@ -135,13 +139,14 @@ def verify_locks(lib):
     step.restype=b
     state=State()
     lib.wheelleg_locks_reset(ctypes.byref(state))
-    ctl=DriveLocks()
+    ctl=DriveLocks(radius=wheel_radius_m,signs=wheel_signs)
     peak=0.
     out=(f*2)()
     for k in range(1500):
         turn=1.5 if 400<=k<680 else 0.
         a=.002*k
-        params=(.45 if 160<=k<330 or 680<=k<820 else 0.,turn,turn+(.35 if 680<=k<820 else 0.)+.03*np.sin(k*.1)+(2. if 230<=k<245 else 0.),-a,a,.01,
+        params=(.45 if 160<=k<330 or 680<=k<820 else 0.,turn,turn+(.35 if 680<=k<820 else 0.)+.03*np.sin(k*.1)+(2. if 230<=k<245 else 0.),
+                wheel_signs[0]*a,wheel_signs[1]*a,.01,
                 k!=1100,k!=1150,.2 if 850<=k<900 else 0.,.13 if 940<=k<955 else 0.,
                 -.95 if 295<=k<325 else 0.)
         expected=ctl.update(*params)
@@ -153,7 +158,7 @@ def verify_locks(lib):
     reset.restype=None
     reset(None)
     reset(state)
-    still=(0.,0.,0.,-1e8,1e8,.01,True,True,0.,math.radians(7.5),0.)
+    still=(0.,0.,0.,wheel_signs[0]*1e8,wheel_signs[1]*1e8,.01,True,True,0.,math.radians(7.5),0.)
     if step(None,*still,out) or step(state,*still,None):
         raise ValueError('Null pointer accepted')
     for _ in range(25):
@@ -162,16 +167,16 @@ def verify_locks(lib):
     if not state.heading or not state.parking:
         raise ValueError('Static 7.5 degree pitch failed to lock')
     moved=list(still)
-    moved[3]-=.01
-    moved[4]+=.01
-    if not step(state,*moved,out) or abs(state.distance-CFG.wheel_radius_m*.01)>1e-8:
+    moved[3]+=wheel_signs[0]*.01
+    moved[4]+=wheel_signs[1]*.01
+    if not step(state,*moved,out) or abs(state.distance-wheel_radius_m*.01)>1e-8:
         raise ValueError('Long-run encoder precision lost')
     for angle in (-15., 15., 7.43):
         reset(state)
         ctl.reset()
         for k in range(45):
             a=max(k-19,0)*.12 if abs(angle)>12 else 0.
-            args=(0.,0.,0.,-a,a,.01,True,True,0.,math.radians(angle),0.)
+            args=(0.,0.,0.,wheel_signs[0]*a,wheel_signs[1]*a,.01,True,True,0.,math.radians(angle),0.)
             expected=ctl.update(*args)
             if not step(state,*args,out) or tuple(out)!=expected or state.parking!=ctl.parking:
                 raise ValueError('Tilt interlock mismatch')

@@ -69,7 +69,8 @@ def prepare(e):
     e.up_cells = torch.tensor(up_cells, device=e.device)
     e.up_heights = e.commands.new_tensor([0.005, 0.010, 0.012])
     e.up_speeds = e.commands.new_tensor([0.30, 0.45])
-    e.leg_bins = e.commands.new_tensor([0.090, 0.098, 0.105])
+    leg_lo, leg_hi = (float(x) for x in e.config["commands"].get("leg_length_range", e.robot.leg_length_range_m))
+    e.leg_bins = e.commands.new_tensor([leg_lo + 0.25 * (leg_hi - leg_lo), leg_lo + 0.65 * (leg_hi - leg_lo), leg_hi])
 
     e.touch_count = torch.zeros(3, device=e.device, dtype=torch.long)
     e.ledge = p.wp.to_torch(p.warp_data.geom_xpos)[:, p.model.geom("course_box").id, :]
@@ -198,7 +199,9 @@ def command(e):
         (torch.arange(len(t), device=e.device) % 16) < 8, wave, torch.where(wave >= 0, 1.0, -1.0)
     )
     h = e.commands[:, 3]
-    e.ext_counts += torch.stack([(h > v).sum() for v in (0, 0.09501, 0.105, 0.10999)])
+    leg_lo, leg_hi = (float(x) for x in e.config["commands"].get("leg_length_range", e.robot.leg_length_range_m))
+    leg_mid = leg_lo + 0.5005 * (leg_hi - leg_lo)
+    e.ext_counts += torch.stack([(h > v).sum() for v in (0, leg_mid, leg_hi, leg_hi + 0.00499)])
     moving = (e.targets[:, :3] != 0).any(1)
     change = (e.lane >= 16) & (e.lane < 18) & moving & (t >= 0)
     e.targets[:, 3] = torch.where(change, goal, e.targets[:, 3])

@@ -82,13 +82,73 @@ def slew_commands(current, target, dt, linear_acceleration=0.0, yaw_acceleration
     return result
 
 
-def height_adaptive_envelope(eff_leg):
+DEFAULT_HEIGHT_ENVELOPE = {
+    "leg_knots_m": (0.090, 0.100, 0.105),
+    "vx_max_m_s": (0.70, 0.66, 0.48),
+    "accel_m_s2": (0.38, 0.36, 0.32),
+    "stop_decel_m_s2": (0.50, 0.40, 0.32),
+    "yaw_cap_max_rad_s": 1.8,
+}
+
+
+def resolve_height_envelope(commands_cfg=None):
+    """Resolve a 3-knot height-adaptive (vx_max, accel, stop_decel) envelope from commands JSON.
+
+    If `commands.height_envelope` is provided, its 3-knot values are used verbatim.
+    If a custom robot changes `leg_length_range` away from the default [0.085, 0.105] m
+    without supplying an explicit envelope, knots are automatically scaled across the
+    robot's leg range and speed/acceleration limits.
+    """
+    if not commands_cfg:
+        return dict(DEFAULT_HEIGHT_ENVELOPE)
+    custom = commands_cfg.get("height_envelope")
+    if isinstance(custom, dict):
+        knots = tuple(float(x) for x in custom["leg_knots_m"])
+        vx_k = tuple(float(x) for x in custom["vx_max_m_s"])
+        ac_k = tuple(float(x) for x in custom["accel_m_s2"])
+        st_k = tuple(float(x) for x in custom["stop_decel_m_s2"])
+        if not (len(knots) == len(vx_k) == len(ac_k) == len(st_k) == 3 and knots[0] < knots[1] < knots[2]):
+            raise ValueError("height_envelope requires strictly increasing 3-knot tuples")
+        yaw_cap = float(custom.get("yaw_cap_max_rad_s", max(abs(x) for x in commands_cfg.get("yaw_speed_range", [-1.8, 1.8]))))
+        return {
+            "leg_knots_m": knots,
+            "vx_max_m_s": vx_k,
+            "accel_m_s2": ac_k,
+            "stop_decel_m_s2": st_k,
+            "yaw_cap_max_rad_s": yaw_cap,
+        }
+    leg_lo, leg_hi = (float(x) for x in commands_cfg.get("leg_length_range", (0.085, 0.105)))
+    if abs(leg_lo - 0.085) < 1e-6 and abs(leg_hi - 0.105) < 1e-6:
+        return dict(DEFAULT_HEIGHT_ENVELOPE)
+    span = max(leg_hi - leg_lo, 1e-4)
+    k0 = leg_lo + 0.25 * span
+    k1 = leg_lo + 0.75 * span
+    k2 = leg_hi
+    vx_hi = max(abs(float(x)) for x in commands_cfg.get("forward_speed_range", (-0.70, 0.70)))
+    accel_hi = float(commands_cfg.get("linear_acceleration", 0.38))
+    stop_hi = float(commands_cfg.get("linear_stop_deceleration") or 0.50)
+    yaw_hi = max(abs(float(x)) for x in commands_cfg.get("yaw_speed_range", (-1.8, 1.8)))
+    return {
+        "leg_knots_m": (k0, k1, k2),
+        "vx_max_m_s": (vx_hi, round(vx_hi * (0.66 / 0.70), 4), round(vx_hi * (0.48 / 0.70), 4)),
+        "accel_m_s2": (accel_hi, round(accel_hi * (0.36 / 0.38), 4), round(accel_hi * (0.32 / 0.38), 4)),
+        "stop_decel_m_s2": (stop_hi, round(stop_hi * (0.40 / 0.50), 4), round(stop_hi * (0.32 / 0.50), 4)),
+        "yaw_cap_max_rad_s": yaw_hi,
+    }
+
+
+def height_adaptive_envelope(eff_leg, envelope=None):
     """Piecewise-linear leg-height -> (vx_max, accel, stop_decel) safety envelope."""
-    t1 = ((eff_leg - 0.090) / 0.010).clamp(0.0, 1.0)
-    t2 = ((eff_leg - 0.100) / 0.005).clamp(0.0, 1.0)
-    vx_max = 0.70 - 0.04 * t1 - 0.18 * t2      # 0.70 @ <=90mm -> 0.66 @ 100mm -> 0.48 @ 105mm
-    accel = 0.38 - 0.02 * t1 - 0.04 * t2       # 0.38 @ <=90mm -> 0.36 @ 100mm -> 0.32 @ 105mm
-    stop_decel = 0.50 - 0.10 * t1 - 0.08 * t2  # 0.50 @ <=90mm -> 0.40 @ 100mm -> 0.32 @ 105mm
+    env = DEFAULT_HEIGHT_ENVELOPE if envelope is None else envelope
+    k0, k1, k2 = env["leg_knots_m"]
+    v0, v1, v2 = env["vx_max_m_s"]
+    a0, a1, a2 = env["accel_m_s2"]
+    s0, s1, s2 = env["stop_decel_m_s2"]
+    t1 = ((eff_leg - k0) / max(k1 - k0, 1e-6)).clamp(0.0, 1.0)
+    t2 = ((eff_leg - k1) / max(k2 - k1, 1e-6)).clamp(0.0, 1.0)
+    vx_max = v0 + (v1 - v0) * t1 + (v2 - v1) * t2
+    accel = a0 + (a1 - a0) * t1 + (a2 - a1) * t2
+    stop_decel = s0 + (s1 - s0) * t1 + (s2 - s1) * t2
     return vx_max, accel, stop_decel
 
 
@@ -96,19 +156,21 @@ v3_height_envelope = height_adaptive_envelope
 
 
 class HeightAdaptiveSlew:
-    """Exact vector PyTorch mirror of C99 wl_cmd_step (height-adaptive envelope + 0.20s LPF)."""
+    """Exact vector PyTorch mirror of C99 wl_cmd_step (height-adaptive envelope + LPF)."""
 
     def __init__(self, num_envs, device, *, vx_tau_s=0.20, leg_min_m=0.085, leg_max_m=0.105,
-                 yaw_accel=3.5, leg_rate=0.01, dtype=torch.float32):
+                 yaw_accel=3.5, leg_rate=0.01, envelope=None, dtype=torch.float32):
         self.vx_tau_s = float(vx_tau_s)
         self.leg_min_m = float(leg_min_m)
         self.leg_max_m = float(leg_max_m)
         self.yaw_accel = float(yaw_accel)
         self.leg_rate = float(leg_rate)
+        self.envelope = dict(DEFAULT_HEIGHT_ENVELOPE) if envelope is None else dict(envelope)
+        self.yaw_cap_max = float(self.envelope.get("yaw_cap_max_rad_s", 1.8))
         self.ramp_vx = torch.zeros(num_envs, device=device, dtype=dtype)
         self.stop_mask = None
 
-    def reset(self, ids=None, *, leg=0.090, vx=0.0):
+    def reset(self, ids=None, *, leg=None, vx=0.0):
         if ids is None:
             self.ramp_vx.fill_(vx)
         else:
@@ -125,10 +187,10 @@ class HeightAdaptiveSlew:
             self.leg_min_m, self.leg_max_m
         )
         eff_leg = torch.maximum(leg_cur, torch.maximum(next_leg, leg_tgt))
-        vx_max, accel, stop_decel = height_adaptive_envelope(eff_leg)
+        vx_max, accel, stop_decel = height_adaptive_envelope(eff_leg, self.envelope)
 
         vx = torch.clamp(target[:, 0], -vx_max, vx_max)
-        cap = (1.8 - torch.maximum(vx.abs(), current[:, 0].abs())).clamp_min(0.0)
+        cap = (self.yaw_cap_max - torch.maximum(vx.abs(), current[:, 0].abs())).clamp_min(0.0)
         yaw = torch.clamp(target[:, 2], -cap, cap)
 
         dv = vx - self.ramp_vx

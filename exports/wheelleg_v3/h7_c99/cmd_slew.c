@@ -7,7 +7,7 @@ static float bound(float x, float lo, float hi) {
 }
 
 void wl_cmd_reset(WLCmdSlew *s) {
-    if (s) *s = (WLCmdSlew){.leg = .090f};
+    if (s) *s = (WLCmdSlew){.leg = WL_LEG_NOM_M};
 }
 
 bool wl_cmd_step(WLCmdSlew *s, float vx, float yaw, float leg, bool stop_vx, float out[3]) {
@@ -15,7 +15,7 @@ bool wl_cmd_step(WLCmdSlew *s, float vx, float yaw, float leg, bool stop_vx, flo
         !isfinite(s->ramp_vx) || !isfinite(s->filtered_vx) ||
         !isfinite(s->yaw) || !isfinite(s->leg)) {
         wl_cmd_reset(s);
-        if (out) { out[0] = out[1] = 0.f; out[2] = .090f; }
+        if (out) { out[0] = out[1] = 0.f; out[2] = WL_LEG_NOM_M; }
         return false;
     }
     if (s->leg == 0.f) wl_cmd_reset(s);
@@ -23,25 +23,25 @@ bool wl_cmd_step(WLCmdSlew *s, float vx, float yaw, float leg, bool stop_vx, flo
 
     const float leg_cur = bound(s->leg, WL_LEG_MIN_M, WL_LEG_MAX_M);
     const float leg_tgt = bound(leg, WL_LEG_MIN_M, WL_LEG_MAX_M);
-    const float next_leg = bound(leg_cur + bound(leg_tgt - leg_cur, -.01f * dt, .01f * dt),
+    const float next_leg = bound(leg_cur + bound(leg_tgt - leg_cur, -WL_LEG_RATE_M_S * dt, WL_LEG_RATE_M_S * dt),
                                  WL_LEG_MIN_M, WL_LEG_MAX_M);
     const float eff_leg = fmaxf(leg_cur, fmaxf(next_leg, leg_tgt));
 
-    /* Piecewise-linear WheelLeg V3 height -> (vx_max, accel, stop_decel) safety envelope */
-    const float t1 = bound((eff_leg - .090f) / .010f, 0.f, 1.f);
-    const float t2 = bound((eff_leg - .100f) / .005f, 0.f, 1.f);
-    const float vx_max = WL_VX_MAX_90_M_S
-        + t1 * (WL_VX_MAX_100_M_S - WL_VX_MAX_90_M_S)
-        + t2 * (WL_VX_MAX_105_M_S - WL_VX_MAX_100_M_S);
-    const float accel = WL_ACCEL_90_M_S2
-        + t1 * (WL_ACCEL_100_M_S2 - WL_ACCEL_90_M_S2)
-        + t2 * (WL_ACCEL_105_M_S2 - WL_ACCEL_100_M_S2);
-    const float stop_decel = WL_STOP_90_M_S2
-        + t1 * (WL_STOP_100_M_S2 - WL_STOP_90_M_S2)
-        + t2 * (WL_STOP_105_M_S2 - WL_STOP_100_M_S2);
+    /* Piecewise-linear robot height -> (vx_max, accel, stop_decel) safety envelope */
+    const float t1 = bound((eff_leg - WL_LEG_KNOT0_M) / (WL_LEG_KNOT1_M - WL_LEG_KNOT0_M), 0.f, 1.f);
+    const float t2 = bound((eff_leg - WL_LEG_KNOT1_M) / (WL_LEG_KNOT2_M - WL_LEG_KNOT1_M), 0.f, 1.f);
+    const float vx_max = WL_VX_MAX_K0_M_S
+        + t1 * (WL_VX_MAX_K1_M_S - WL_VX_MAX_K0_M_S)
+        + t2 * (WL_VX_MAX_K2_M_S - WL_VX_MAX_K1_M_S);
+    const float accel = WL_ACCEL_K0_M_S2
+        + t1 * (WL_ACCEL_K1_M_S2 - WL_ACCEL_K0_M_S2)
+        + t2 * (WL_ACCEL_K2_M_S2 - WL_ACCEL_K1_M_S2);
+    const float stop_decel = WL_STOP_K0_M_S2
+        + t1 * (WL_STOP_K1_M_S2 - WL_STOP_K0_M_S2)
+        + t2 * (WL_STOP_K2_M_S2 - WL_STOP_K1_M_S2);
 
     vx = bound(vx, -vx_max, vx_max);
-    const float cap = fmaxf(0.f, 1.8f - fmaxf(fabsf(vx), fabsf(s->filtered_vx)));
+    const float cap = fmaxf(0.f, WL_YAW_CAP_MAX_RAD_S - fmaxf(fabsf(vx), fabsf(s->filtered_vx)));
     yaw = bound(yaw, -cap, cap);
 
     if (stop_vx) {
@@ -54,7 +54,7 @@ bool wl_cmd_step(WLCmdSlew *s, float vx, float yaw, float leg, bool stop_vx, flo
         const float alpha = -expm1f(-dt / WL_PREVIEW_VX_TAU_S);
         s->filtered_vx += alpha * (s->ramp_vx - s->filtered_vx);
     }
-    s->yaw += bound(yaw - s->yaw, -3.5f * dt, 3.5f * dt);
+    s->yaw += bound(yaw - s->yaw, -WL_YAW_ACCEL_RAD_S2 * dt, WL_YAW_ACCEL_RAD_S2 * dt);
     s->leg = next_leg;
     out[0] = s->filtered_vx;
     out[1] = s->yaw;

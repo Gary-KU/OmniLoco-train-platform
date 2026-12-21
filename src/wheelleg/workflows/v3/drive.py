@@ -15,6 +15,8 @@ import numpy as np
 import torch
 
 from wheelleg import REPO_ROOT
+from wheelleg.core.model.robot_spec import resolve_robot_spec
+import xml.etree.ElementTree as ET
 
 
 def main(argv=None):
@@ -23,7 +25,8 @@ def main(argv=None):
     os.environ.pop("WL_MIXED_TERRAIN", None)
 
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    mass_kg = 1.454
+    mass_kg = None
+    robot_override = None
     disp_up_mm = 10
     disp_down_mm = 20
     ckpt_override = None
@@ -34,6 +37,10 @@ def main(argv=None):
             mass_kg = float(raw_argv[i + 1]); i += 2
         elif raw_argv[i].startswith("--mass-kg="):
             mass_kg = float(raw_argv[i].split("=", 1)[1]); i += 1
+        elif raw_argv[i] == "--robot" and i + 1 < len(raw_argv):
+            robot_override = raw_argv[i + 1]; i += 2
+        elif raw_argv[i].startswith("--robot="):
+            robot_override = raw_argv[i].split("=", 1)[1]; i += 1
         elif raw_argv[i] == "--up-mm" and i + 1 < len(raw_argv):
             disp_up_mm = int(raw_argv[i + 1]); clean_argv.extend(["--up-mm", raw_argv[i + 1]]); i += 2
         elif raw_argv[i].startswith("--up-mm="):
@@ -194,11 +201,30 @@ def main(argv=None):
             )
             return timeout | torch.stack(list(reasons.values())).any(0), info
 
-    mass_scale = (0.93169 + (mass_kg - 1.4538)) / 0.93169
+    model = Path(ckpt_override) if ckpt_override else (REPO_ROOT / "exports/wheelleg_v3/policy.pt")
+    if not model.is_file():
+        raise FileNotFoundError(f"Missing WheelLeg V3 policy checkpoint: {model}")
+
+    def _compute_mass_scale(robot_ref, target_mass_kg):
+        spec = resolve_robot_spec(robot_ref)
+        if target_mass_kg is None:
+            return spec.total_mass_kg, 1.0
+        urdf_root = ET.parse(spec.urdf_path).getroot()
+        base_mass = next(
+            float(link.find("inertial/mass").get("value"))
+            for link in urdf_root.findall("link")
+            if link.get("name") == spec.root_body and link.find("inertial/mass") is not None
+        )
+        return target_mass_kg, max(0.1, (base_mass + (target_mass_kg - spec.total_mass_kg)) / base_mass)
+
     orig_make_env = drive_com12.make_environment
+    disp_mass_kg = [mass_kg if mass_kg is not None else 1.454]
 
     def v3_env(backend, config, *args, **kwargs):
-        config["robot"] = str(REPO_ROOT / "configs/wheelleg/robot.json")
+        robot_ref = robot_override or config.get("robot") or str(REPO_ROOT / "configs/wheelleg/robot.json")
+        config["robot"] = robot_ref
+        actual_mass, mass_scale = _compute_mass_scale(robot_ref, mass_kg)
+        disp_mass_kg[0] = actual_mass
         config["mixed_terrain"] = False
         config["domain_randomization"] = {
             **(config.get("domain_randomization") or {}),
@@ -207,24 +233,13 @@ def main(argv=None):
             "randomize_env0": True,
         }
         config["commands"]["v3_envelope"] = True
-        config["commands"]["vx_tau_s"] = 0.20
-        config["commands"]["leg_length_range"] = [0.085, 0.105]
-        config["motor_model"] = {"hip_tau_s": 0.0015, "wheel_tau_s": 0.0015, "exec_delay_steps": 1}
-        config["sensors"]["sample_period_s"] = 0.001
-        config["sensors"]["gyro_lpf_tau_s"] = 0.001872
-        config["sensors"]["hip_dq_lpf_tau_s"] = 0.0015
-        config["sensors"]["sample_delay_ms"] = 2
         config["sensors"].pop("sample_delay_range_ms", None)
-        config["rainforce"]["dt"] = 0.001
-        config["rainforce"]["state_period_s"] = 0.001
-        config["rainforce"]["feedback_period_s"] = 0.001
-        config["rainforce"]["hip_iq_limit_a"] = 2.30
-        config["rainforce"]["hip_iq_slew_a_s"] = 200.0
-        config["rainforce"]["wheel_velocity_kd_nm_s_rad"] = 0.0104
-        config["rainforce"]["wheel_budget_end_nm"] = 0.140
-        config["rainforce"]["wheel_soft_limit_start_rad_s"] = 30.0
-        config["rainforce"]["wheel_soft_limit_end_rad_s"] = 36.0
-        config["rainforce"]["wheel_guard_rad_s"] = 40.0
+        config["sensors"].setdefault("sample_delay_ms", 2)
+        config["motor_model"] = {
+            "hip_tau_s": float((config.get("motor_model") or {}).get("hip_tau_s", 0.0015)),
+            "wheel_tau_s": float((config.get("motor_model") or {}).get("wheel_tau_s", 0.0015)),
+            "exec_delay_steps": int((config.get("motor_model") or {}).get("exec_delay_steps", 1)),
+        }
         config["damping_experiment"] = dict(config.get("damping_experiment") or {}, zero_friction_fraction=0.0)
         return orig_make_env(backend, config, *args, **kwargs)
 
@@ -239,7 +254,7 @@ def main(argv=None):
     class TimedViewer(drive_2460.drive.KeyboardViewer):
         last = None
         frames = poses = 0
-        rates = f"WheelLeg V3 ({mass_kg:.2f}kg, Up {disp_up_mm}mm -> Down {disp_down_mm}mm) | Measuring..."
+        rates = f"WheelLeg V3 ({disp_mass_kg[0]:.2f}kg, Up {disp_up_mm}mm -> Down {disp_down_mm}mm) | Measuring..."
 
         def sync(self, command=None, *, hud=""):
             now = time.perf_counter()
@@ -248,7 +263,7 @@ def main(argv=None):
             elapsed = now - self.last
             if elapsed >= 1.0:
                 hz = (TimedPlayback.poses - self.poses) / elapsed
-                self.rates = f"WheelLeg V3 {mass_kg:.2f}kg | Up {disp_up_mm}mm -> Down {disp_down_mm}mm | SIM {hz / 100:.2f}x ({hz:.0f} Hz) | {self.frames / elapsed:.0f} fps"
+                self.rates = f"WheelLeg V3 {disp_mass_kg[0]:.2f}kg | Up {disp_up_mm}mm -> Down {disp_down_mm}mm | SIM {hz / 100:.2f}x ({hz:.0f} Hz) | {self.frames / elapsed:.0f} fps"
                 self.poses, self.frames, self.last = TimedPlayback.poses, 0, now
             rendered = super().sync(command, hud=self.rates + "\n" + hud)
             self.frames += int(bool(rendered))
@@ -258,10 +273,6 @@ def main(argv=None):
     drive_com12.make_environment = v3_env
     drive_2460.drive.Playback = TimedPlayback
     drive_2460.drive.KeyboardViewer = TimedViewer
-
-    model = Path(ckpt_override) if ckpt_override else (REPO_ROOT / "exports/wheelleg_v3/policy.pt")
-    if not model.is_file():
-        raise FileNotFoundError(f"Missing WheelLeg V3 policy checkpoint: {model}")
 
     sys.argv[1:] = [
         "--preview", "native",
