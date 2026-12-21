@@ -1,21 +1,54 @@
-# WheelLeg RL · Sim2Real Five-Bar Wheel-Legged Robot
+# WheelLeg RL · Sim2Real Five-Bar Wheel-Legged Robot Framework
 
 [![CI](https://github.com/Gary-KU/wheelleg-rl/actions/workflows/ci.yml/badge.svg)](https://github.com/Gary-KU/wheelleg-rl/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-五连杆轮腿机器人（Five-Bar Wheel-Legged Robot）强化学习训练、临界阻尼蒸馏、3D 实时试驾与 STM32H723 C99 部署一体化开源工程。围绕单一 `wheelleg/` 包组织：**纯 PyTorch 硬件对齐核心（零仿真器耦合）+ MuJoCo Warp CUDA / Isaac Gym 双物理后端 + 一键训练/蒸馏/验收/C99 导出/3D 试驾流水线**，内置完整 1.454 kg CAD URDF、碰撞网格、原生闭环约束与 1 kHz 传感器/执行器延迟仿真。
+面向**五连杆并联轮腿机器人（Five-Bar Wheel-Legged Robot）**的 Sim2Real 强化学习训练、临界阻尼蒸馏、3D 实时试驾与嵌入式 FP32 C99 部署开源框架。围绕单一 `wheelleg/` 包组织：**零仿真器耦合的声明式 PyTorch 核心 + MuJoCo Warp CUDA / Isaac Gym 双物理后端 + 参数化 C99 自动代码生成与验证流水线**。
+
+随仓库开箱附带 1.454 kg 实车参考平台（`wheelleg_v3`）的完整 CAD URDF、已验收无摇摆权重 [`exports/wheelleg_v3/policy.pt`](exports/wheelleg_v3/policy.pt) 与 STM32H723 FP32 C99 部署包 [`exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip`](exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip)，同时支持通过 **纯 JSON + URDF 配置零改代码** 迁移至其他不同尺寸、重量、连杆长度和电机功率的五连杆轮腿机器人。
 
 ---
 
-## 核心亮点（`wheelleg_v3`）
+## 核心亮点（`wheelleg_v3` 参考平台）
 
 - **1 kHz 硬件闭环精准对齐**：100 Hz 空间序列策略（Encoder `125→128→64→3` + Actor `28→128→64→32→6`，ELU，FP32，38,825 参数）+ 1 kHz 内环（髋 `Kp=1.6, Kd=0.015, F=6.35 N, 200 A/s`；轮 `Kv=0.0104, 0.140 Nm, 30→36 rad/s` 软限速、`40 rad/s` 保护）+ 85 Hz 陀螺仪抗混叠滤波 + 150 Hz 髋 PLL + 25 Hz 轮速观测低通 + 1.5 ms FOC/CAN-FD 延迟。
 - **临界阻尼无晃动巡航（Dead-Beat Distillation）**：将速度门控洛伦兹俯仰刚度直接蒸馏进纯 MLP 权重（零外挂、零 ABI 改动），巡航受扰回晃从 `13.1°` 压至 **`1.21°`**（**11× 改善**），`0.56 s` 收敛；平地 `0.30/0.50/0.65 m/s` 稳态速度纹波低至 **`0.0003 m/s`（净）/ `0.0074 m/s`（含噪）**。
 - **严格左右镜像对称**：双向可微镜像对称约束（Encoder + Actor），开环/闭环静站左右腿长差 **`< 0.07 mm`**、腿角差 **`< 0.03°`**。
-- **高腿安全包络与地形穿越**：内置 `HeightAdaptiveSlew`（`cmd_slew.c` 与 PyTorch 6,000 拍误差 `< 1.5e-6`），`L = 0.105 m` 急刹 **`12/12` 全通**（含 `±10 mm` 偏心与 `1.35–1.65 kg` 变质量）；标称 116 场地形上 `5/10 mm` 坎 `12/12`、下 `20/30 mm` 台阶 `12/12`、±15° 冷启动 `8/8`、热降额 `0`。
-- **开箱即用开源包**：随仓库附带已验收的 [`exports/wheelleg_v3/policy.pt`](exports/wheelleg_v3/policy.pt)（392 KB）与零堆分配 STM32H723 FP32 C99 部署包 [`exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip`](exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip)（含 host C / ARM Cortex-M7 `-Werror` 一键验证脚本，总调用栈 `2,440 B`）。
+- **高腿安全包络与地形穿越**：内置参数化 `HeightAdaptiveSlew`（`cmd_slew.c` 与 PyTorch 6,000 拍误差 `< 1.5e-6`），`L = 0.105 m` 急刹 **`12/12` 全通**（含 `±10 mm` 偏心与 `1.35–1.65 kg` 变质量）；标称 116 场地形上 `5/10 mm` 坎 `12/12`、下 `20/30 mm` 台阶 `12/12`、±15° 冷启动 `8/8`、热降额 `0`。
+- **多机器人声明式适配与自动 C99 导出**：`RobotSpec` + `RainForce` + `export-v3` 均按配置自动生成五连杆逆解 `ik()`、轮速软限速、高度安全包络 `drive_lock_config.h`、`wl_selftest` 与宿主机/ARM Cortex-M7 `-Werror` 编译验收（单元测试已通过 4.2 kg 大尺寸自定义轮腿全链路导出验证）。
 
-详细技术规格、实测指标与硬件接入契约见 **[docs/WHEELLEG_V3.md](docs/WHEELLEG_V3.md)**。
+---
+
+## 多机器人适配能力与边界（如何接入你的机器人）
+
+本仓库**不是只写死给某一台样机用的**，但也明确划清构型边界，避免踩坑：
+
+| 机器人类型 | 支持状态 | 需要做的事情 |
+| --- | --- | --- |
+| **任意尺寸/重量/电机的五连杆轮腿机器人**（6 主动 DOF：4 髋 + 2 轮，如 1 kg 直驱到 20 kg 行星减速机） | **开箱即用（零改 Python / C 代码）** | 准备 `assets/<name>/`（URDF + 网格 + `loop_constraints.json`）与 `configs/<name>/robot.json` + 配方 JSON，直接执行 `train-v3` → `distill-v3` → `eval-v3` → `export-v3`（自动生成该机型的 C99 五连杆 IK、软限速、指令斜坡与验证用例）。 |
+| **串联两连杆轮腿**（每侧 1 髋 + 1 膝 + 1 轮，6 DOF） | **需少量扩展（可复用后端与 PPO）** | 保持 `ExecutionChain`、MuJoCo Warp / Isaac Gym 后端与 125D/6D 序列架构不变，仅需替换 `kinematics.py` / `leg_control.py` 中的五连杆正逆解与 C99 `ik()` 模板。 |
+| **四足轮腿 / 四足狗 / 双足人形**（8–29 DOF 跨构型） | **不在本仓默认范围** | 观测/动作维度（`25D×5 → 6D`）、镜像索引及五连杆闭环约束为双轮腿专用；跨构型建议基于通用多形态框架（如 Isaac Lab / MJLab）复用本仓的 1 kHz 延迟建模、镜像损失与死区蒸馏方法论。 |
+
+详细的新机器人接入步骤与完整 JSON 模板见 **[docs/EXTENDING.md](docs/EXTENDING.md)**。
+
+---
+
+## 实战踩坑与排障全景记录（Sim2Real Training Field Notes）
+
+在将强化学习从仿真真正推到实车稳定跑通的过程中，我们踩过几乎所有轮腿 Sim2Real 的经典大坑。下表汇总了 **8 类最高频问题、根因与验证有效的解法**，完整分析、公式推导、探针数据与排障自查表见 **[docs/TRAINING_TROUBLESHOOTING.md](docs/TRAINING_TROUBLESHOOTING.md)**：
+
+| # | 实战遇到的典型难题 | 排查出的真正根因 | 经过实车/仿真验证的最终解法 |
+| --- | --- | --- | --- |
+| **1** | **前进巡航“冲一下、顿一下”**（`~1.38 Hz` 低阻尼前后摇晃，过坎后连晃 `3~4 s`） | 速度跟踪核过窄导致 Actor 见 `0.2 m/s` 误差就打满 `-140 mNm` 猛反踢低头；闭环俯仰阻尼比仅 $\zeta \approx 0.08$；纯加 PPO 惩罚难以根除。 | 放柔指令斜坡（`0.38 m/s²`, `tau=0.20 s`）+ **速度门控洛伦兹俯仰刚度蒸馏**（[`distill.py`](src/wheelleg/workflows/v3/distill.py)）进纯 MLP 权重，冲击回晃 **`13.11° → 1.21°`（11×）**，且零站立偏置。 |
+| **2** | **网络权重自带左右不对称**（静站左高右低 `6.4 mm`、劈叉 `7.3°`、走歪） | 奖励函数里的对称惩罚是软约束，破不了对称性破缺；手动镜像极易搞错左右髋取反与轮动作不取反的符号约定。 | 对 Encoder（3D 潜变量）与 Actor（6D 动作）施加**双向可微镜像对称损失**（[`mirror_symmetry.py`](src/wheelleg/learning/mirror_symmetry.py)）+ 五连杆 FK 单测校验 + 保存对称投影，误差压至 **`< 0.07 mm / < 0.03°`**。 |
+| **3** | **高腿长（`0.105–0.110 m`）高速松杆急刹前扑翻车** | 接近五连杆伸展硬限位无撑地余量；高重心急刹猛推轮子瞬间冲过 `30 rad/s` 撞入软限速区，抬头力矩被砍断。 | 运行上限保留 `≥ 5 mm` 伸展余量 + 引入**分段高度-速度-减速度安全包络**（`HeightAdaptiveSlew` / `cmd_slew.c`），`0.105 m` 急刹 **`12/12` 全通**（峰值 `9.38° / 17.89 rad/s`）。 |
+| **4** | **实车高频抖动、相位滞后与静态溜车**（仿真 `+6.8°` vs 实车 `+1.2°`） | 仿真漏建 `200 A/s` 髋斜率限幅、85 Hz 陀螺低通（`1.87 ms`）、150 Hz PLL、25 Hz 轮速低通及 CAN-FD+FOC 总延迟；实车电池质心比初版 CAD 偏前 `5~7 mm`。 | 在仿真管线逐项对齐 `1 kHz` 滤波器与执行延迟队列，更新实测 1.454 kg CAD 惯量/质心（刚体平衡角 `+0.98°`），叠加 `±12 mm` CoM X 与延迟/摩擦域随机化。 |
+| **5** | **外环航向/驻车锁反噬**：高速倒车偏 `200°`、急刹减速度失效、斜台卡死 | 仅靠 `\|yaw - ref\| > 10°` 放飞把平地慢漂误判成撞台阶；松杆时航向锁微小输出屏蔽了 `stop_decel`；过硬航向锁顶死单轮上台偏转。 | 改为**角度 + 冲击（`\|roll\| > 3.5°` 或 `\|gyro_z\| > 0.45`）双条件**才滑移参考角；停车减速度仅按线速度目标独立判定（[`drive_locks.py`](src/wheelleg/core/control/drive_locks.py)）。 |
+| **6** | **下台阶不屈膝 & 强练 8 cm 高台导致平地“一直跳”** | 落地瞬间普通腿长跟踪/变化惩罚抵消了屈膝奖励；直驱电机功重比不足以硬扛 8 cm 跌落，强训导致策略过拟合高频弹跳。 | 按电机功重比界定日常地形边界（`5–12 mm` 上坎 + `20–30 mm` 下台阶），高落差动作需在落地 `0.25 s` 内豁免腿长跟踪惩罚并独立技能解耦。 |
+| **7** | **±15° 大倾角冷启动翻车与续训“失忆崩塌”** | 没见过大倾角初始态直接失稳；救车瞬时超 `40 rad/s` 被硬切断；换奖励/地形续训时旧 Critic 估值失真打飞 Actor。 | 用 **`30→36 rad/s` 同向软衰减**替代硬切断（保留全额反向刹车）；续训前先运行 **Critic 预热**（[`guarded_resume.py`](src/wheelleg/learning/guarded_resume.py)）并控 `KL <= 0.005`。 |
+| **8** | **跨机器人迁移常见“一开训就炸”** | 左右轮/髋电机正负号填反、沿用小车 `0.14 Nm / 2.3 A` 上限或错误的 `F_support`、未核对 C99 宿主机一致性直接上真机。 | 上电前严格执行 `check-model` → `test`（FK 镜像校验）→ `export-v3`（1,281 样本 + 512 拍 + 6,000 拍自动核对）→ 架空限流 `wl_selftest`。 |
+
+> 👉 **强烈建议在开始自己训练前通读完整排障手册：[docs/TRAINING_TROUBLESHOOTING.md](docs/TRAINING_TROUBLESHOOTING.md)**
 
 ---
 
@@ -35,16 +68,16 @@ src/wheelleg/                唯一主 Python 源码包（PyPA src/ 布局）
 │   ├── mujoco/              MuJoCo Warp CUDA 后端、原生闭环与混合坎/台阶地形（mixed_terrain）
 │   └── isaacgym/            Isaac Gym 并行物理后端封装
 ├── workflows/
-│   ├── v3/                  WheelLeg V3 完整流水线（train / distill / evaluate / export_h7 / drive）
+│   ├── v3/                  参数化 V3 完整流水线（train / distill / evaluate / export_h7 / drive）
 │   └── ...                  通用双后端训练、站立评估、经典 LQR 仿真与后端契约检查
-└── deployment/              C99 导出器、V3 指令斜坡模板（v3/）、DriveLocks 与安全监控（safety.c）
+└── deployment/              参数化 C99 导出器、V3 指令斜坡模板（v3/）、DriveLocks 与安全监控（safety.c）
 
 configs/                     唯一配置真源（wheelleg/ + common/ + experiments/wheelleg_v3.json）
-assets/wheelleg/             1.454 kg CAD URDF、视觉/碰撞网格与闭环锚点元数据
+assets/wheelleg/             1.454 kg 参考 CAD URDF、视觉/碰撞网格与闭环锚点元数据
 exports/wheelleg_v3/         已验收预训练权重 policy.pt + STM32H723 FP32 C99 部署源码与压缩包
 scripts/                     原生 3D MuJoCo 试驾驱动器与预检脚本
-tests/                       357+ 项单元测试、架构边界、五连杆镜像与 C99 一致性校验
-docs/                        WheelLeg V3 技术文档、架构边界、扩展指南与 STM32 部署说明
+tests/                       358+ 项单元测试、架构边界、五连杆镜像、自定义大机器人与 C99 一致性校验
+docs/                        排障复盘手册、WheelLeg V3 规格、新机器人扩展指南与架构边界说明
 manage.sh                    统一 CLI 入口
 ```
 
@@ -60,7 +93,7 @@ conda activate wheelleg_mujoco_gpu
 python -m pip install -r requirements/mujoco.txt
 python -m pip install -e . --no-deps
 
-# 1. 运行静态 CAD 校验与全部单元测试（357+ 项，含 C99 核对与架构边界检查）
+# 1. 运行静态 CAD 校验与全部单元测试（358+ 项，含多机器人 C99 导出与架构边界检查）
 ./manage.sh check-model
 ./manage.sh test
 
@@ -71,19 +104,20 @@ python -m pip install -e . --no-deps
 
 ---
 
-## Quick Start 2：WheelLeg V3 训练、蒸馏、验收与 STM32 导出
+## Quick Start 2：训练、蒸馏、验收与 C99 导出（支持 `--robot` 切换机型）
 
 ```bash
-# 运行 V3 四大核心验收基准（镜像对称 / 匀速巡航纹波 / 冲击抗晃动 / 0.105 m 高腿急刹）
+# 运行 V3 四大核心验收基准（镜像对称 / 匀速巡航纹波 / 冲击抗晃动 / 高腿急刹）
 ./manage.sh eval-v3 --checkpoint exports/wheelleg_v3/policy.pt --report logs/eval_v3.json
 
-# 基于 configs/experiments/wheelleg_v3.json 继续微调或从零训练
+# 基于参考配方微调，或接入你的新机器人（configs/<my_robot>/robot.json）从零训练
 ./manage.sh train-v3 --checkpoint exports/wheelleg_v3/policy.pt --iterations 150 --num-envs 256
+./manage.sh train-v3 --robot my_robot --recipe configs/experiments/my_robot.json --iterations 1500 --lr 3e-4
 
 # 将临界阻尼俯仰刚度蒸馏进纯 MLP 权重（不改网络结构与 C99 ABI）
 ./manage.sh distill-v3 --checkpoint <base_model.pt> --output logs/wheelleg_v3/model_deadbeat.pt
 
-# 一键导出并验证 STM32H723 FP32 C99 部署包（1,281 样本宿主机核对 + ARM Cortex-M7 -Werror 编译）
+# 一键导出并验证 FP32 C99 部署包（自动生成该机型的 IK/软限速/斜坡 + 宿主机与 ARM Cortex-M7 -Werror 验证）
 ./manage.sh export-v3 --checkpoint exports/wheelleg_v3/policy.pt
 
 # 独立验证随仓库发布的 C99 部署源码
@@ -110,7 +144,7 @@ cd exports/wheelleg_v3/h7_c99 && ./build.sh && python3 test_slew.py
 
 ---
 
-## 机器人物理参数（`assets/wheelleg/`）
+## 参考平台物理参数（`assets/wheelleg/`）
 
 | 参数 | 数值 |
 | --- | --- |
@@ -125,9 +159,10 @@ cd exports/wheelleg_v3/h7_c99 && ./build.sh && python3 test_slew.py
 
 ## 更多文档
 
-- **[WheelLeg V3 完整技术与 STM32 部署指南](docs/WHEELLEG_V3.md)**
-- [架构与模块边界](docs/ARCHITECTURE.md) · [命令速查](docs/USAGE.md) · [扩展新机器人与控制器](docs/EXTENDING.md)
-- [配置与实验配方说明](configs/README.md) · [开源对照审计](docs/OPEN_SOURCE_AUDIT.md) · [STM32 轻量化策略说明](docs/STM32_SMALL_POLICY.md)
+- **[实战踩坑与排障记录（强烈推荐必读）](docs/TRAINING_TROUBLESHOOTING.md)**
+- **[扩展指南：接入你自己的轮腿机器人与控制器](docs/EXTENDING.md)**
+- **[WheelLeg V3 技术规格与 STM32H723 部署契约](docs/WHEELLEG_V3.md)**
+- [架构与模块边界](docs/ARCHITECTURE.md) · [命令速查](docs/USAGE.md) · [配置说明](configs/README.md) · [开源对照审计](docs/OPEN_SOURCE_AUDIT.md)
 
 ---
 
