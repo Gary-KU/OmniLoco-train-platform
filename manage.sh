@@ -22,6 +22,11 @@ WheelLeg V3 Workflows (1 kHz real-robot aligned, dead-beat cruise, STM32H723 C99
   eval-v3           Run V3 real-robot acceptance benchmarks (Symmetry, Cruise, Dead-Beat, High-Leg Brake)
   export-v3         Export & verify STM32H723 FP32 C99 bundle (host C + ARM Cortex-M7 -Werror)
 
+Quadruped / Robot Dog Workflows (12-DOF & generic N-DOF, MuJoCo Warp CUDA + C99):
+  train-quadruped   Train 12-DOF quadruped (or custom N-DOF robot) with Sim2Real MIT-PD lag/DR & mirror symmetry
+  drive-quadruped   Interactive 3D MuJoCo keyboard drive (or --check-only headless check) for quadrupeds
+  export-quadruped  Export & verify heap-free FP32 C99 MCU bundle for any N-DOF quadruped checkpoint
+
 GPU Workflows (position_velocity_v1):
   train             Train shared balance policy (--backend isaacgym|mujoco_warp)
   eval              Run continuous-standing acceptance (--backend isaacgym|mujoco_warp)
@@ -173,6 +178,17 @@ case "$command" in
     ;;
   export-v3)
     run_python -m wheelleg.workflows.v3.export_h7 "$@"
+    ;;
+  train-quadruped)
+    has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.quadruped.train "$@"
+    ;;
+  drive-quadruped)
+    has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
+    run_python -m wheelleg.workflows.quadruped.drive "$@"
+    ;;
+  export-quadruped)
+    run_python -m wheelleg.workflows.quadruped.export_c "$@"
     ;;
   train)
     check_backend_env "$@"

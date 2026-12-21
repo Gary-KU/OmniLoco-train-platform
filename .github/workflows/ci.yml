@@ -31,8 +31,7 @@ jobs:
       - name: Run unit tests, architecture boundaries, and C99 parity tests
         run: PYTHON_BIN="$(which python)" ./manage.sh test
 
-      - name: Build and verify exported WheelLeg V3 C99 package (host gcc -Werror)
+      - name: Build and verify exported WheelLeg V3 and Quadruped C99 packages (host gcc -Werror)
         run: |
-          cd exports/wheelleg_v3/h7_c99
-          ./build.sh
-          python3 test_slew.py
+          (cd exports/wheelleg_v3/h7_c99 && ./build.sh && python3 test_slew.py)
+          (cd exports/quadruped_dog12/mcu_c99 && ./build.sh)

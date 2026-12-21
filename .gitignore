@@ -34,6 +34,7 @@ dist/
 !/exports/h723_small/
 !/exports/h723_small_fp32.zip
 !/exports/wheelleg_v3/
+!/exports/quadruped_dog12/
 
 # Local experiment runs and checkpoints
 /outputs/

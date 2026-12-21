@@ -77,7 +77,26 @@
 
 ---
 
-## 2. 扩展到非五连杆构型（如串联两连杆轮腿）
+## 2. 接入任意 12-DOF 机械狗 / 16-DOF 轮足四足（零改代码全流程）
+
+依托 [ArticulatedRobotSpec](../src/wheelleg/core/model/articulated_spec.py)、[JointMITExecution](../src/wheelleg/core/control/joint_mit.py)、[GenericJointMirror](../src/wheelleg/learning/generic_mirror.py) 与 [generic_c.py](../src/wheelleg/deployment/generic_c.py)，你可以直接接入任意开源或自研四足（Unitree Go2 / A1 / Aliengo / Lite3 / Mini Cheetah / 16-DOF 轮足狗）：
+
+1. 将你的 MJCF（`.xml`）或 URDF（`.urdf`）放到 `assets/<my_dog>/`；
+2. 复制 [configs/quadruped/robot.json](../configs/quadruped/robot.json) 为 `configs/<my_dog>/robot.json`，按你的模型填写：
+   - `active_joints`（任意 `N` 个驱动关节）、`foot_bodies`（足端刚体名）
+   - `default_joint_pos`、`kp`、`kd`、`action_scale`、`torque_limits_nm`、`nominal_base_height_m`
+   - `mirror_joint_perm` 与 `mirror_joint_sign`（XZ 平面镜像置换与符号表，加载时自动校验 `M(M(x)) == x` 严格对合）
+   - 若为 **16-DOF 轮足四足**，额外填入 `wheel_joint_indices: [12, 13, 14, 15]`，执行链与 C99 导出器会自动对腿关节做位置 MIT-PD、对轮关节做速度控制。
+3. 一键训练、3D 试驾与嵌入式 C99 导出：
+   ```bash
+   ./manage.sh train-quadruped --robot configs/<my_dog>/robot.json --num-envs 512 --iterations 800
+   ./manage.sh drive-quadruped --checkpoint logs/quadruped/<run>/model_800.pt
+   ./manage.sh export-quadruped --checkpoint logs/quadruped/<run>/model_800.pt --model-name my_dog
+   ```
+
+---
+
+## 3. 扩展到非五连杆双轮腿（如串联两连杆轮腿）
 
 如果你的轮腿不是五连杆闭环，而是**串联两连杆（每腿 1 髋 + 1 膝 + 1 轮，同为 6 主动 DOF）**：
 - `SpatialTask`、`MujocoWarpWheelLeg`、1 kHz 延迟/滤波模型、125D 空间序列观测、PPO 训练与死区蒸馏流水线均可以直接复用；

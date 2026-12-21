@@ -1,11 +1,13 @@
-# WheelLeg RL · Sim2Real Five-Bar Wheel-Legged Robot Framework
+# WheelLeg RL · Sim2Real Wheel-Legged & Quadruped Embedded RL Framework
 
 [![CI](https://github.com/Gary-KU/wheelleg-rl/actions/workflows/ci.yml/badge.svg)](https://github.com/Gary-KU/wheelleg-rl/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-面向**五连杆并联轮腿机器人（Five-Bar Wheel-Legged Robot）**的 Sim2Real 强化学习训练、临界阻尼蒸馏、3D 实时试驾与嵌入式 FP32 C99 部署开源框架。围绕单一 `wheelleg/` 包组织：**零仿真器耦合的声明式 PyTorch 核心 + MuJoCo Warp CUDA / Isaac Gym 双物理后端 + 参数化 C99 自动代码生成与验证流水线**。
+面向**五连杆轮腿机器人（Five-Bar Wheel-Legged Robot）与 12-DOF 机械狗 / 通用多关节足式机器人（Quadruped & Wheel-Quadruped）**的 Sim2Real 强化学习训练、临界阻尼蒸馏、3D 实时键盘试驾与嵌入式 FP32 C99 部署一体化开源框架。围绕单一 `wheelleg/` 包组织：**零仿真器耦合的声明式 PyTorch 核心 + MuJoCo Warp CUDA / Isaac Gym 极速并行后端 + 参数化 C99 自动代码生成与 Cortex-M7 验证流水线**。
 
-随仓库开箱附带 1.454 kg 实车参考平台（`wheelleg_v3`）的完整 CAD URDF、已验收无摇摆权重 [`exports/wheelleg_v3/policy.pt`](exports/wheelleg_v3/policy.pt) 与 STM32H723 FP32 C99 部署包 [`exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip`](exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip)，同时支持通过 **纯 JSON + URDF 配置零改代码** 迁移至其他不同尺寸、重量、连杆长度和电机功率的五连杆轮腿机器人。
+随仓库开箱附带两套完整可运行参考平台：
+1. **五连杆轮腿平台（`wheelleg_v3`，1.454 kg 实车对齐）**：完整 CAD URDF、已验收无摇摆权重 [`exports/wheelleg_v3/policy.pt`](exports/wheelleg_v3/policy.pt) 与 STM32H723 FP32 C99 部署包 [`exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip`](exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip)；
+2. **12-DOF 机械狗平台（`quadruped_dog12`，Unitree Go2 / Mini Cheetah 级构型）**：MIT 协议原生 MJCF 模型 [`assets/quadruped/dog12.xml`](assets/quadruped/dog12.xml)、MuJoCo Warp GPU 实训可行走/横移/转向权重 [`exports/quadruped_dog12/policy.pt`](exports/quadruped_dog12/policy.pt) 与零堆分配通用 N 关节 C99 部署包 [`exports/quadruped_dog12/quadruped_dog12_mcu_fp32.zip`](exports/quadruped_dog12/quadruped_dog12_mcu_fp32.zip)。
 
 ---
 
@@ -25,9 +27,10 @@
 
 | 机器人类型 | 支持状态 | 需要做的事情 |
 | --- | --- | --- |
-| **任意尺寸/重量/电机的五连杆轮腿机器人**（6 主动 DOF：4 髋 + 2 轮，如 1 kg 直驱到 20 kg 行星减速机） | **开箱即用（零改 Python / C 代码）** | 准备 `assets/<name>/`（URDF + 网格 + `loop_constraints.json`）与 `configs/<name>/robot.json` + 配方 JSON，直接执行 `train-v3` → `distill-v3` → `eval-v3` → `export-v3`（自动生成该机型的 C99 五连杆 IK、软限速、指令斜坡与验证用例）。 |
-| **串联两连杆轮腿**（每侧 1 髋 + 1 膝 + 1 轮，6 DOF） | **需少量扩展（可复用后端与 PPO）** | 保持 `ExecutionChain`、MuJoCo Warp / Isaac Gym 后端与 125D/6D 序列架构不变，仅需替换 `kinematics.py` / `leg_control.py` 中的五连杆正逆解与 C99 `ik()` 模板。 |
-| **四足轮腿 / 四足狗 / 双足人形**（8–29 DOF 跨构型） | **不在本仓默认范围** | 观测/动作维度（`25D×5 → 6D`）、镜像索引及五连杆闭环约束为双轮腿专用；跨构型建议基于通用多形态框架（如 Isaac Lab / MJLab）复用本仓的 1 kHz 延迟建模、镜像损失与死区蒸馏方法论。 |
+| **任意尺寸/重量/电机的五连杆轮腿机器人**（6 主动 DOF：4 髋 + 2 轮，1 kg 直驱到 20 kg 减速机） | **开箱即用（零改 Python / C 代码）** | 准备 `assets/<name>/`（URDF + 网格 + `loop_constraints.json`）与 `configs/<name>/robot.json` + 配方 JSON，直接执行 `train-v3` → `distill-v3` → `eval-v3` → `export-v3`（自动生成该机型的 C99 五连杆 IK、软限速、指令斜坡与验证用例）。 |
+| **任意 12-DOF 机械狗 / 四足机器人（及 16-DOF 轮足四足）**（如 Unitree Go2 / A1 / Lite3 / Mini Cheetah / 自研四足） | **开箱即用（零改 Python / C 代码）** | 准备你的 MJCF（`.xml`）或 URDF（`.urdf`）及 30 行 `configs/<my_dog>/robot.json`（声明关节名、默认站姿、`Kp/Kd`、力矩上限、镜像置换/符号表与可选 `wheel_joint_indices`），直接执行 `train-quadruped` → `drive-quadruped` → `export-quadruped`（512 环境 RTX 4060 约 3 分钟起走，自动导出零堆分配 N 关节 FP32 C99 MCU 部署包）。 |
+| **串联两连杆双轮腿**（每侧 1 髋 + 1 膝 + 1 轮，6 DOF） | **需少量扩展（可复用后端与 PPO）** | 保持 `ExecutionChain`、MuJoCo Warp / Isaac Gym 后端与序列架构不变，仅需替换 `kinematics.py` / `leg_control.py` 中的五连杆正逆解与 C99 `ik()` 模板。 |
+| **双足人形 / 灵巧手 / 机械臂**（20+ DOF 跨构型） | **不在本仓默认范围** | 可直接复用本仓的通用 `JointMITExecution`、配置驱动 `GenericJointMirror` 与 `generic_c.py` 嵌入式 C99 导出器。 |
 
 详细的新机器人接入步骤与完整 JSON 模板见 **[docs/EXTENDING.md](docs/EXTENDING.md)**。
 
@@ -126,7 +129,28 @@ cd exports/wheelleg_v3/h7_c99 && ./build.sh && python3 test_slew.py
 
 ---
 
-## Quick Start 3：双后端（Isaac Gym & 经典 LQR / Direct PD）
+## Quick Start 3：12-DOF 机械狗 / 四足机器人（训练、3D 键盘试驾与 C99 导出）
+
+内置 MIT 协议开源 12-DOF 机械狗参考模型（[`assets/quadruped/dog12.xml`](assets/quadruped/dog12.xml)，13.84 kg，Unitree Go2 级几何/力矩）与 500 轮实训权重（前进 `+0.74 m/s`、倒退 `-0.35 m/s`、横移 `+0.23 m/s`、原位自旋 `+0.89 rad/s`、`0.31 m` 稳态站高）：
+
+```bash
+# 1. 启动 12-DOF 机械狗 3D 实时键盘试驾（W/S 前后、A/D 横移、Q/E 转向、Space 停、R 复位）
+./manage.sh drive-quadruped
+
+# 2. 在 GPU 上从零训练 12-DOF 机械狗（512 环境，含 FOC 延迟/CAN 滞后/域随机化/镜像对称；约 3 分钟起走）
+./manage.sh train-quadruped --num-envs 512 --iterations 500
+
+# 3. 换用你自己的机械狗（Unitree Go2 / A1 / Lite3 / 自研 URDF 或 MJCF）
+./manage.sh train-quadruped --robot configs/<my_dog>/robot.json --num-envs 512 --iterations 1000
+
+# 4. 导出任意 N 关节机械狗的零堆分配 FP32 C99 MCU 部署包（自动执行 1,024 样本 + 256 拍 + Cortex-M7 验证）
+./manage.sh export-quadruped --checkpoint exports/quadruped_dog12/policy.pt
+cd exports/quadruped_dog12/mcu_c99 && ./build.sh
+```
+
+---
+
+## Quick Start 4：双后端（Isaac Gym & 经典 LQR / Direct PD）
 
 本仓库同时兼容 Isaac Gym（Python 3.8 + NVIDIA Isaac Gym Preview 4）以及纯 PyTorch 可插拔执行链（`rainforce` / `direct_pd` / `mylegwheel_lqr`）：
 

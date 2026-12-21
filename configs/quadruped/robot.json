@@ -1,0 +1,30 @@
+{
+  "name": "quadruped_dog12",
+  "morphology": "quadruped",
+  "asset_root": "assets/quadruped",
+  "model": "dog12.xml",
+  "root_body": "trunk",
+  "active_joints": [
+    "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
+    "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
+    "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
+    "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint"
+  ],
+  "foot_bodies": ["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
+  "default_joint_pos": [
+     0.0, 0.78, -1.56,
+     0.0, 0.78, -1.56,
+     0.0, 0.78, -1.56,
+     0.0, 0.78, -1.56
+  ],
+  "kp": [35.0, 35.0, 35.0, 35.0, 35.0, 35.0, 35.0, 35.0, 35.0, 35.0, 35.0, 35.0],
+  "kd": [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9],
+  "action_scale": [0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30],
+  "torque_limits_nm": [23.7, 23.7, 35.5, 23.7, 23.7, 35.5, 23.7, 23.7, 35.5, 23.7, 23.7, 35.5],
+  "nominal_base_height_m": 0.31,
+  "foot_radius_m": 0.022,
+  "hip_abduction_indices": [0, 3, 6, 9],
+  "mirror_joint_perm": [3, 4, 5, 0, 1, 2, 9, 10, 11, 6, 7, 8],
+  "mirror_joint_sign": [-1.0, 1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0, 1.0],
+  "total_mass_kg": 13.84
+}

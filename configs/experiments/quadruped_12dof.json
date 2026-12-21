@@ -1,0 +1,108 @@
+{
+  "description": "12-DOF quadruped locomotion recipe (MuJoCo Warp CUDA, 500 Hz MIT-PD with Sim2Real lag/DR, mirror symmetry, C99 exportable).",
+  "env": {
+    "seed": 42,
+    "robot": "configs/quadruped/robot.json",
+    "num_envs": 512,
+    "decimation": 10,
+    "history_frames": 3,
+    "episode_length_s": 20.0,
+    "commands": {
+      "vx_range": [-0.8, 1.2],
+      "vy_range": [-0.5, 0.5],
+      "yaw_range": [-1.2, 1.2],
+      "resample_s": 5.0,
+      "zero_command_fraction": 0.15
+    },
+    "actuator": {
+      "action_clip": 10.0,
+      "tau_act_s": 0.002,
+      "tau_range_s": [0.001, 0.004],
+      "exec_delay_steps": 1,
+      "exec_delay_steps_range": [0, 2],
+      "torque_slew_nm_s": 1200.0,
+      "kp_scale_range": [0.90, 1.10],
+      "kd_scale_range": [0.90, 1.10],
+      "motor_strength_range": [0.90, 1.10],
+      "joint_zero_offset_range_rad": [-0.02, 0.02]
+    },
+    "sensors": {
+      "gyro_lpf_tau_s": 0.003,
+      "gyro_noise_std": 0.04,
+      "grav_noise_std": 0.02,
+      "dof_pos_noise_std": 0.01,
+      "dof_vel_noise_std": 0.15,
+      "obs_scales": {
+        "gyro": 0.25,
+        "cmd_vx": 2.0,
+        "cmd_vy": 2.0,
+        "cmd_yaw": 0.25,
+        "dof_pos": 1.0,
+        "dof_vel": 0.05
+      },
+      "clip_observations": 100.0
+    },
+    "domain_randomization": {
+      "base_mass_delta_kg": [-1.5, 2.0],
+      "base_com_x_range_m": [-0.025, 0.025],
+      "base_com_y_range_m": [-0.015, 0.015],
+      "foot_friction_range": [0.45, 1.25],
+      "push_interval_s": 7.0,
+      "push_max_vel_xy": 0.45
+    },
+    "rewards": {
+      "tracking_lin_vel": 3.0,
+      "tracking_ang_vel": 1.5,
+      "tracking_sigma_lin": 0.25,
+      "tracking_sigma_ang": 0.25,
+      "lin_vel_z": -1.5,
+      "ang_vel_xy": -0.05,
+      "orientation": -2.0,
+      "base_height": -10.0,
+      "feet_air_time": 1.5,
+      "feet_air_time_target_s": 0.12,
+      "stand_still": -0.35,
+      "hip_abduction": -0.30,
+      "dof_torques": -5e-05,
+      "dof_acc": -1.5e-07,
+      "action_rate": -0.01,
+      "action_smoothness": -0.003,
+      "alive": 0.0,
+      "termination": -2.0,
+      "only_positive_rewards": true
+    },
+    "termination": {
+      "max_pitch_rad": 1.05,
+      "max_roll_rad": 1.05,
+      "min_base_height_m": 0.14
+    }
+  },
+  "train": {
+    "policy": {
+      "policy_class": "feed_forward",
+      "actor_hidden_dims": [256, 128, 64],
+      "critic_hidden_dims": [256, 128, 64],
+      "activation": "elu",
+      "init_noise_std": 1.0,
+      "actor_output_scale": 0.05
+    },
+    "algorithm": {
+      "learning_rate": 0.001,
+      "max_learning_rate": 0.001,
+      "clip_param": 0.2,
+      "num_learning_epochs": 5,
+      "num_mini_batches": 4,
+      "value_loss_coef": 1.0,
+      "entropy_coef": 0.01,
+      "gamma": 0.99,
+      "lam": 0.95,
+      "max_grad_norm": 1.0,
+      "use_clipped_value_loss": true,
+      "schedule": "adaptive",
+      "desired_kl": 0.01
+    },
+    "mirror_weight": 0.1,
+    "num_steps_per_env": 24,
+    "save_interval": 100
+  }
+}

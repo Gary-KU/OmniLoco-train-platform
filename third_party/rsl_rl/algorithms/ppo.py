@@ -487,6 +487,8 @@ class PPO:
                 if hasattr(self, "mirror_stats"):
                     self.mirror_stats.append(penalty.detach())
                 loss = loss + penalty
+            elif not actor_guard_stopped and not critic_only and getattr(self, "generic_mirror_loss_fn", None) is not None:
+                loss = loss + self.generic_mirror_loss_fn(self.actor_critic, obs_batch, mu_batch)
 
             # Gradient step
             self.optimizer.zero_grad()
