@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import torch
 
-from wheelleg.core.observations.sensors import SensorSampler
+from omniloco.core.observations.sensors import SensorSampler
 import test_mujoco_warp_control as fixtures
 
 
@@ -149,7 +149,7 @@ class IsaacFeedbackHookTest(unittest.TestCase):
     def test_actual_isaac_control_hooks_share_1khz_measured_imu_without_importing_isaac(self):
         # Execute the actual adapter methods with tensor fakes. Importing the
         # Isaac package would require its binary runtime; no simulator is used.
-        path = Path(__file__).resolve().parents[1] / 'src/wheelleg/backends/isaacgym/environment.py'
+        path = Path(__file__).resolve().parents[1] / 'src/omniloco/backends/isaacgym/environment.py'
         tree = ast.parse(path.read_text())
         cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'IsaacGymBalance')
         methods = [node for node in cls.body if isinstance(node, ast.FunctionDef)

@@ -8,12 +8,12 @@ from unittest.mock import Mock
 
 import torch
 
-from wheelleg.core.observations.sensors import SensorSampler
-from wheelleg.core.observations.spatial import (
+from omniloco.core.observations.sensors import SensorSampler
+from omniloco.core.observations.spatial import (
     SpatialHistory, auxiliary_from_mylegwheel, build_spatial_frame, projected_gravity,
 )
-from wheelleg.learning.policy import make_policy
-from wheelleg.learning.ppo_trainer import PPOTrainer
+from omniloco.learning.policy import make_policy
+from omniloco.learning.ppo_trainer import PPOTrainer
 from rsl_rl.algorithms import PPO
 import test_mujoco_warp_control as fixtures
 

@@ -8,7 +8,7 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 import drive_com12 as drive
-from wheelleg.backends.mujoco import warp_physics
+from omniloco.backends.mujoco import warp_physics
 
 
 def main(*, h2955=False):

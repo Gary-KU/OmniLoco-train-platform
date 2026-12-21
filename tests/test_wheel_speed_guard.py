@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.rainforce import (
+from omniloco.core.control.rainforce import (
     RainForceActuators, RainForceConfig, position_velocity_targets,
 )
 

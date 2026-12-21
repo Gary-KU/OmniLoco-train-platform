@@ -6,7 +6,7 @@ import unittest
 
 import torch
 
-from wheelleg.workflows.check_mujoco_gpu import record_step_checks
+from omniloco.workflows.check_mujoco_gpu import record_step_checks
 
 
 class TrainingPreflightTest(unittest.TestCase):

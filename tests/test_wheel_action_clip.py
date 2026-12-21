@@ -13,7 +13,7 @@ if importlib.util.find_spec('isaacgym') is not None:
         pass
 
 import torch
-from wheelleg.core.control.rainforce import (
+from omniloco.core.control.rainforce import (
     RainForceConfig, action_contract, clip_actor_actions,
     position_velocity_targets, validate_checkpoint_action_contract,
     validate_checkpoint_action_transfer,
@@ -143,7 +143,7 @@ class WheelActionClipTest(unittest.TestCase):
                      'MuJoCo runtime required for no-physics adapter hook')
 class MujocoClipHookTest(unittest.TestCase):
     def test_shared_hook_without_environment_construction_or_physics(self):
-        from wheelleg.backends.mujoco.environment import MujocoWheelLeg
+        from omniloco.backends.mujoco.environment import MujocoWheelLeg
         env = MujocoWheelLeg.__new__(MujocoWheelLeg)
         raw = WheelActionClipTest().actions()
         for clip in (1., None, 2.):
@@ -157,8 +157,8 @@ class MujocoClipHookTest(unittest.TestCase):
 @unittest.skipUnless(GYM_AVAILABLE, 'Isaac Gym runtime required for no-physics adapter hooks')
 class GymClipHookTest(unittest.TestCase):
     def test_balance_shared_hook_and_base_default_without_physics(self):
-        from wheelleg.backends.isaacgym.environment import IsaacGymBalance
-        from wheelleg.backends.isaacgym.robot import WheelLegRobot
+        from omniloco.backends.isaacgym.environment import IsaacGymBalance
+        from omniloco.backends.isaacgym.robot import WheelLegRobot
         raw = WheelActionClipTest().actions()
         base = WheelLegRobot.__new__(WheelLegRobot)
         self.assertTrue(torch.equal(base._clip_actions(raw), raw.clamp(-100, 100)))
@@ -169,8 +169,8 @@ class GymClipHookTest(unittest.TestCase):
             self.assertTrue(torch.equal(env._clip_actions(raw), clip_actor_actions(raw, config)))
 
     def test_robot_step_uses_adapter_hook_before_control(self):
-        from wheelleg.backends.isaacgym.environment import IsaacGymBalance
-        from wheelleg.backends.isaacgym.robot import WheelLegRobot
+        from omniloco.backends.isaacgym.environment import IsaacGymBalance
+        from omniloco.backends.isaacgym.robot import WheelLegRobot
         class ReachedControl(Exception):
             pass
         env = IsaacGymBalance.__new__(IsaacGymBalance)

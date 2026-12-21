@@ -3,8 +3,8 @@ import unittest
 
 import torch
 
-from wheelleg.config import load_experiment_config
-from wheelleg.core.rewards.standing import fudan_velocity_tracking_reward, locomotion_reward
+from omniloco.config import load_experiment_config
+from omniloco.core.rewards.standing import fudan_velocity_tracking_reward, locomotion_reward
 
 
 class FudanVelocityTrackingTests(unittest.TestCase):
@@ -130,7 +130,7 @@ class FudanVelocityTrackingTests(unittest.TestCase):
         torch.testing.assert_close(baseline - trial, torch.tensor([0., .032, 0., 0., 0., 0., 0., .032]))
 
     def test_pitch_conflict_cost_skips_recovery_parking_and_same_direction(self):
-        from wheelleg.core.rewards.standing import moving_pitch_torque_conflict_cost
+        from omniloco.core.rewards.standing import moving_pitch_torque_conflict_cost
 
         actor = torch.tensor([[-.06, -.02], [.06, .02], [-.06, -.02], [-.06, -.02],
                               [-.06, -.02], [.06, .02], [-.06, -.02]])

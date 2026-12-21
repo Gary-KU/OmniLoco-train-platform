@@ -3,8 +3,8 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.execution import RainForceExecution, hip_handover_length
-from wheelleg.config import standing_config
+from omniloco.core.control.execution import RainForceExecution, hip_handover_length
+from omniloco.config import standing_config
 
 
 class HandoverTest(unittest.TestCase):

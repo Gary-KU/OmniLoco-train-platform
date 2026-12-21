@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unified CLI entrypoint for WheelLeg RL (MuJoCo Warp CUDA & Isaac Gym CUDA).
+# Unified CLI entrypoint for OmniLoco (MuJoCo Warp CUDA & Isaac Gym CUDA).
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -162,45 +162,45 @@ case "$command" in
     ;;
   drive)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.v3.drive "$@"
+    run_python -m omniloco.workflows.v3.drive "$@"
     ;;
   train-v3)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.v3.train "$@"
+    run_python -m omniloco.workflows.v3.train "$@"
     ;;
   distill-v3)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.v3.distill "$@"
+    run_python -m omniloco.workflows.v3.distill "$@"
     ;;
   eval-v3)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.v3.evaluate "$@"
+    run_python -m omniloco.workflows.v3.evaluate "$@"
     ;;
   export-v3)
-    run_python -m wheelleg.workflows.v3.export_h7 "$@"
+    run_python -m omniloco.workflows.v3.export_h7 "$@"
     ;;
   train-quadruped)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.quadruped.train "$@"
+    run_python -m omniloco.workflows.quadruped.train "$@"
     ;;
   drive-quadruped)
     has_help_flag "$@" || check_python_module "mujoco" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.quadruped.drive "$@"
+    run_python -m omniloco.workflows.quadruped.drive "$@"
     ;;
   export-quadruped)
-    run_python -m wheelleg.workflows.quadruped.export_c "$@"
+    run_python -m omniloco.workflows.quadruped.export_c "$@"
     ;;
   train)
     check_backend_env "$@"
-    run_python -m wheelleg.workflows.train "$@"
+    run_python -m omniloco.workflows.train "$@"
     ;;
   eval|evaluate)
     check_backend_env "$@"
-    run_python -m wheelleg.workflows.evaluate "$@"
+    run_python -m omniloco.workflows.evaluate "$@"
     ;;
   check-backend)
     check_backend_env "$@"
-    run_python -m wheelleg.workflows.check_backend "$@"
+    run_python -m omniloco.workflows.check_backend "$@"
     ;;
   demo)
     printf 'The CPU viewer was removed. Use ./manage.sh eval --backend mujoco_warp for GPU evaluation.\n' >&2
@@ -214,24 +214,24 @@ case "$command" in
         check_backend_env --backend isaacgym "$@"
       fi
     fi
-    run_python -m wheelleg.workflows.simulate "$@"
+    run_python -m omniloco.workflows.simulate "$@"
     ;;
   mujoco-check)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.check_backend --backend mujoco_warp "$@"
+    run_python -m omniloco.workflows.check_backend --backend mujoco_warp "$@"
     ;;
   mujoco-eval)
     has_help_flag "$@" || check_python_module "mujoco_warp" "wheelleg_mujoco_gpu" "requirements/mujoco.txt"
-    run_python -m wheelleg.workflows.evaluate --backend mujoco_warp "$@"
+    run_python -m omniloco.workflows.evaluate --backend mujoco_warp "$@"
     ;;
   check-model)
-    run_python -m wheelleg.deployment.check_model "$@"
+    run_python -m omniloco.deployment.check_model "$@"
     ;;
   export-policy)
-    run_python -m wheelleg.deployment.export_policy "$@"
+    run_python -m omniloco.deployment.export_policy "$@"
     ;;
   export-c)
-    run_python -m wheelleg.deployment.export_actor_c "$@"
+    run_python -m omniloco.deployment.export_actor_c "$@"
     ;;
   test)
     run_python -m unittest discover -s tests -v "$@"

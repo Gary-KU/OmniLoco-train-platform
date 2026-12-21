@@ -6,19 +6,19 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.base_execution import (
+from omniloco.core.control.base_execution import (
     DirectPDExecution,
     ExecutionChain,
     list_executions,
     make_execution,
     register_execution,
 )
-from wheelleg.core.control.execution import RainForceExecution
-from wheelleg.core.control.leg_control import (
+from omniloco.core.control.execution import RainForceExecution
+from omniloco.core.control.leg_control import (
     hip_support_torques,
     hip_targets,
 )
-from wheelleg.core.model.geometry import (
+from omniloco.core.model.geometry import (
     DEFAULT_ROBOT,
     DEFAULT_SUPPORT_FORCE,
     HIP_SPAN,
@@ -26,10 +26,10 @@ from wheelleg.core.model.geometry import (
     UPPER,
     WHEEL_RADIUS,
 )
-from wheelleg.core.model.kinematics import fivebar, inverse_symmetric
-from wheelleg.core.model.robot_spec import default_robot_spec
-from wheelleg.core.observations.sensors import encoder_leg_state
-from wheelleg.config import standing_config
+from omniloco.core.model.kinematics import fivebar, inverse_symmetric
+from omniloco.core.model.robot_spec import default_robot_spec
+from omniloco.core.observations.sensors import encoder_leg_state
+from omniloco.config import standing_config
 
 
 def make_synthetic_robot():
@@ -172,10 +172,10 @@ class RobotSpecAndExecutionTest(unittest.TestCase):
 
     def test_mujoco_gpu_rejects_direct_pd_before_constructing_physics(self):
         from unittest.mock import patch
-        from wheelleg.backends import make_environment
+        from omniloco.backends import make_environment
 
         cfg = standing_config(height=0.09, controller="direct_pd")
-        with patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+        with patch("omniloco.backends.mujoco.warp_physics.WarpPhysics") as physics:
             for backend in ("mujoco", "mujoco_warp"):
                 with self.subTest(backend=backend):
                     with self.assertRaisesRegex(NotImplementedError, "Rainforce execution chain"):
@@ -190,7 +190,7 @@ class RobotSpecAndExecutionTest(unittest.TestCase):
         from unittest.mock import Mock, patch
         import mujoco
         import numpy as np
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         ranges = {
             "wheel_frictionloss_nm": [0.001, 0.006],
@@ -228,7 +228,7 @@ class RobotSpecAndExecutionTest(unittest.TestCase):
         forbidden = AssertionError("Host metadata test must not simulate")
         with patch.object(mujoco, "mj_step", side_effect=forbidden), \
                 patch.object(mujoco, "mj_forward", side_effect=forbidden), \
-                patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+                patch("omniloco.backends.mujoco.warp_physics.WarpPhysics") as physics:
             env, replay = host_fixture(), host_fixture()
             before = env.sampled_friction()
             self.assertEqual(before, replay.sampled_friction())
@@ -258,9 +258,9 @@ class RobotSpecAndExecutionTest(unittest.TestCase):
 
     def test_mujoco_cpu_rejects_all_registered_execution_chains_before_physics(self):
         from unittest.mock import patch
-        from wheelleg.backends import make_environment
+        from omniloco.backends import make_environment
 
-        with patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+        with patch("omniloco.backends.mujoco.warp_physics.WarpPhysics") as physics:
             for controller in ("rainforce", "direct_pd", "lqr"):
                 for backend in ("mujoco", "mujoco_warp"):
                     with self.subTest(controller=controller, backend=backend):

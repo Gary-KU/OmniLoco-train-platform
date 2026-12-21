@@ -16,8 +16,8 @@ if importlib.util.find_spec("isaacgym") is not None:
 
 import torch
 
-from wheelleg.core.control.encoder_hold import EncoderHold
-from wheelleg.core.rewards.standing import locomotion_reward, locomotion_stationary_mask
+from omniloco.core.control.encoder_hold import EncoderHold
+from omniloco.core.rewards.standing import locomotion_reward, locomotion_stationary_mask
 
 
 class StationaryPhaseRewardTest(unittest.TestCase):
@@ -104,7 +104,7 @@ class StationaryPhaseRewardTest(unittest.TestCase):
                     locomotion_stationary_mask(current, target)
 
     def test_release_reward_uses_previous_pose_during_slew_and_world_planar_speed(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         xpos = torch.zeros(2, 1, 3)
         state = SimpleNamespace(
@@ -139,7 +139,7 @@ class StationaryPhaseRewardTest(unittest.TestCase):
         torch.testing.assert_close(state.stand_start_xy[0], torch.tensor([.14, 0.]))
 
     def test_initial_release_speed_weight_expires_and_rearms_on_the_next_release(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         params = dict(locomotion_stationary_from_targets=True, fudan_velocity_tracking=True)
         command = torch.zeros(2, 4)
@@ -175,7 +175,7 @@ class StationaryPhaseRewardTest(unittest.TestCase):
         torch.testing.assert_close(reward(), early)
 
     def test_reverse_release_distance_cost_is_gated_by_the_last_moving_target(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         xy = torch.zeros(2, 1, 3)
         state = SimpleNamespace(
@@ -203,7 +203,7 @@ class StationaryPhaseRewardTest(unittest.TestCase):
         self.assertFalse(bool(state._reverse_release_active.any()))
 
     def test_zero_command_speed_penalty_keeps_position_anchor_and_moving_rewards(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         targets = torch.zeros(4, 4)
         targets[2, 0] = .25
@@ -234,7 +234,7 @@ class StationaryPhaseRewardTest(unittest.TestCase):
 class GymStationaryPhaseRewardTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from wheelleg.backends.isaacgym.environment import IsaacGymBalance
+        from omniloco.backends.isaacgym.environment import IsaacGymBalance
         cls.adapter = IsaacGymBalance
 
     def make_state(self, enabled):
@@ -294,7 +294,7 @@ class GymStationaryPhaseRewardTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'locomotion_stationary_from_targets'):
                     self.adapter({'locomotion_stationary_from_targets': value}, 1, 1, 'cpu', 1.)
         state = self.adapter.__new__(self.adapter)
-        with patch('wheelleg.backends.isaacgym.environment.resolve_robot_spec', side_effect=RuntimeError('stop before simulator')):
+        with patch('omniloco.backends.isaacgym.environment.resolve_robot_spec', side_effect=RuntimeError('stop before simulator')):
             with self.assertRaisesRegex(RuntimeError, 'stop before simulator'):
                 self.adapter.__init__(state, {}, 1, 1, 'cpu', 1.)
         self.assertIs(state.locomotion_stationary_from_targets, False)

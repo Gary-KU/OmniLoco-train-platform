@@ -3,8 +3,8 @@ import unittest
 
 import torch
 
-from wheelleg.learning.helpers import scalar
-from wheelleg.learning.ppo_trainer import RolloutStatistics
+from omniloco.learning.helpers import scalar
+from omniloco.learning.ppo_trainer import RolloutStatistics
 
 
 class RolloutStatisticsTest(unittest.TestCase):

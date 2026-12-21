@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import unittest
 
 import torch
-from wheelleg.core.control.commands import motion_command_start_steps
-from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+from omniloco.core.control.commands import motion_command_start_steps
+from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
 
 class MotionCommandStartTests(unittest.TestCase):

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from copy import deepcopy
 import sys
 
-from wheelleg.backends import make_environment
-from wheelleg.workflows.train import configure_sensor_measurement, validate_sensor_measurement_transfer
+from omniloco.backends import make_environment
+from omniloco.workflows.train import configure_sensor_measurement, validate_sensor_measurement_transfer
 
 
 class GymSpatialTransfer(TestCase):
@@ -32,7 +32,7 @@ class GymSpatialTransfer(TestCase):
 
     def test_training_routes_to_physx_spatial_adapter(self):
         spatial=Mock()
-        with patch.dict(sys.modules,{'wheelleg.backends.isaacgym.spatial':
+        with patch.dict(sys.modules,{'omniloco.backends.isaacgym.spatial':
                                      SimpleNamespace(IsaacSpatialTraining=spatial)}):
             obj=make_environment('isaacgym',self.config,256,42,episode_seconds=100,
                                  require_rl_contract=True,training='stand')

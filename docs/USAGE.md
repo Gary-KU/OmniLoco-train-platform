@@ -121,7 +121,7 @@ MuJoCo Warp 训练可通过点号覆盖启用每回合摩擦随机化。左右�
 ./manage.sh export-c --checkpoint <checkpoint.pt> --output exports/my_policy_c
 
 # 运行任意包内模块（例如一阶电流环校验）
-./manage.sh run -m wheelleg.workflows.check_current_loop
+./manage.sh run -m omniloco.workflows.check_current_loop
 ```
 
 ### 实测电流阶跃与 CAN 时序

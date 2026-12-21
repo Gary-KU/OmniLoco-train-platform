@@ -4,9 +4,9 @@ import unittest
 
 import torch
 
-from wheelleg.config import standing_config
-from wheelleg.core.control.execution import RainForceExecution, moving_pitch_priority_torque
-from wheelleg.core.model.current_loop import CurrentLoop
+from omniloco.config import standing_config
+from omniloco.core.control.execution import RainForceExecution, moving_pitch_priority_torque
+from omniloco.core.model.current_loop import CurrentLoop
 
 
 def state(execution):

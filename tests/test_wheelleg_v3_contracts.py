@@ -10,13 +10,13 @@ from pathlib import Path
 
 import torch
 
-from wheelleg import REPO_ROOT
-from wheelleg.core.control.commands import HeightAdaptiveSlew
-from wheelleg.core.model.initial_pose import make_initial_pose
-from wheelleg.core.model.robot_spec import resolve_robot_spec
-from wheelleg.core.observations.sensors import SensorSampler, encoder_leg_state
-from wheelleg.core.observations.spatial import build_spatial_frame
-from wheelleg.learning.mirror_symmetry import reflect_action, reflect_latent, reflect_obs
+from omniloco import REPO_ROOT
+from omniloco.core.control.commands import HeightAdaptiveSlew
+from omniloco.core.model.initial_pose import make_initial_pose
+from omniloco.core.model.robot_spec import resolve_robot_spec
+from omniloco.core.observations.sensors import SensorSampler, encoder_leg_state
+from omniloco.core.observations.spatial import build_spatial_frame
+from omniloco.learning.mirror_symmetry import reflect_action, reflect_latent, reflect_obs
 
 
 class WheelLegV3ContractTests(unittest.TestCase):
@@ -114,7 +114,7 @@ class WheelLegV3ContractTests(unittest.TestCase):
         class WLCmdSlewC(c.Structure):
             _fields_ = [(k, c.c_float) for k in ("ramp_vx", "filtered_vx", "yaw", "leg")]
 
-        tpl = REPO_ROOT / "src/wheelleg/deployment/v3"
+        tpl = REPO_ROOT / "src/omniloco/deployment/v3"
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
             for fn in ("drive_lock_config.h", "cmd_slew.c", "cmd_slew.h"):
@@ -181,13 +181,13 @@ class WheelLegV3ContractTests(unittest.TestCase):
             self.skipTest("gcc not available")
         from dataclasses import replace
         import json
-        from wheelleg.core.control.commands import resolve_height_envelope
-        from wheelleg.core.control.execution import RainForceExecution
-        from wheelleg.core.control.leg_control import hip_targets
-        from wheelleg.core.control.rainforce import RainForceConfig, action_contract
-        from wheelleg.learning.policy import make_policy
-        from wheelleg.workflows.v3.export_h7 import export_package
-        from wheelleg.workflows.v3.train import load_v3_recipe
+        from omniloco.core.control.commands import resolve_height_envelope
+        from omniloco.core.control.execution import RainForceExecution
+        from omniloco.core.control.leg_control import hip_targets
+        from omniloco.core.control.rainforce import RainForceConfig, action_contract
+        from omniloco.learning.policy import make_policy
+        from omniloco.workflows.v3.export_h7 import export_package
+        from omniloco.workflows.v3.train import load_v3_recipe
 
         large_robot = replace(
             resolve_robot_spec(str(REPO_ROOT / "configs/wheelleg/robot.json")),

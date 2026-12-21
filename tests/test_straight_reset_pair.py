@@ -1,7 +1,7 @@
 from unittest import TestCase
 import torch
-from wheelleg.core.control.scenario_coverage import ScenarioCoverage
-from wheelleg.workflows.train import is_forward_scenario_grid_change
+from omniloco.core.control.scenario_coverage import ScenarioCoverage
+from omniloco.workflows.train import is_forward_scenario_grid_change
 
 
 def make(**kw):

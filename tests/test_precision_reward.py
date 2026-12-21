@@ -3,7 +3,7 @@ import unittest
 
 import torch
 
-from wheelleg.core.rewards.precision import DriftRolloutMetrics, PrecisionStandingReward
+from omniloco.core.rewards.precision import DriftRolloutMetrics, PrecisionStandingReward
 
 
 class FakeStanding:

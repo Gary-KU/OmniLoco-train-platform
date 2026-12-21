@@ -3,7 +3,7 @@ import unittest
 
 import torch
 
-from wheelleg.core.rewards.action_regularization import (
+from omniloco.core.rewards.action_regularization import (
     ActionRegularization, action_regularization_terms,
 )
 

@@ -1,9 +1,9 @@
-# WheelLeg RL · Sim2Real Wheel-Legged & Quadruped Embedded RL Framework
+# OmniLoco · Sim2Real Multi-Morphology Locomotion RL & Embedded C99 Framework
 
 [![CI](https://github.com/Gary-KU/wheelleg-rl/actions/workflows/ci.yml/badge.svg)](https://github.com/Gary-KU/wheelleg-rl/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-面向**五连杆轮腿机器人（Five-Bar Wheel-Legged Robot）与 12-DOF 机械狗 / 通用多关节足式机器人（Quadruped & Wheel-Quadruped）**的 Sim2Real 强化学习训练、临界阻尼蒸馏、3D 实时键盘试驾与嵌入式 FP32 C99 部署一体化开源框架。围绕单一 `wheelleg/` 包组织：**零仿真器耦合的声明式 PyTorch 核心 + MuJoCo Warp CUDA / Isaac Gym 极速并行后端 + 参数化 C99 自动代码生成与 Cortex-M7 验证流水线**。
+**OmniLoco**（Python 包名 `omniloco`）是一套面向**多形态足式与轮腿机器人（五连杆轮腿 + 12-DOF 机械狗 + 16-DOF 轮足四足）**的 Sim2Real 强化学习训练、临界阻尼蒸馏、3D 实时键盘试驾与嵌入式 FP32 C99 部署一体化开源框架。围绕单一 `omniloco/` 包组织：**零仿真器耦合的声明式 PyTorch 核心 + MuJoCo Warp CUDA / Isaac Gym 极速并行后端 + 参数化 C99 自动代码生成与 Cortex-M7 验证流水线**。
 
 随仓库开箱附带两套完整可运行参考平台：
 1. **五连杆轮腿平台（`wheelleg_v3`，1.454 kg 实车对齐）**：完整 CAD URDF、已验收无摇摆权重 [`exports/wheelleg_v3/policy.pt`](exports/wheelleg_v3/policy.pt) 与 STM32H723 FP32 C99 部署包 [`exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip`](exports/wheelleg_v3/wheelleg_v3_h7_fp32.zip)；
@@ -42,13 +42,13 @@
 
 | # | 实战遇到的典型难题 | 排查出的真正根因 | 经过实车/仿真验证的最终解法 |
 | --- | --- | --- | --- |
-| **1** | **前进巡航“冲一下、顿一下”**（`~1.38 Hz` 低阻尼前后摇晃，过坎后连晃 `3~4 s`） | 速度跟踪核过窄导致 Actor 见 `0.2 m/s` 误差就打满 `-140 mNm` 猛反踢低头；闭环俯仰阻尼比仅 $\zeta \approx 0.08$；纯加 PPO 惩罚难以根除。 | 放柔指令斜坡（`0.38 m/s²`, `tau=0.20 s`）+ **速度门控洛伦兹俯仰刚度蒸馏**（[`distill.py`](src/wheelleg/workflows/v3/distill.py)）进纯 MLP 权重，冲击回晃 **`13.11° → 1.21°`（11×）**，且零站立偏置。 |
-| **2** | **网络权重自带左右不对称**（静站左高右低 `6.4 mm`、劈叉 `7.3°`、走歪） | 奖励函数里的对称惩罚是软约束，破不了对称性破缺；手动镜像极易搞错左右髋取反与轮动作不取反的符号约定。 | 对 Encoder（3D 潜变量）与 Actor（6D 动作）施加**双向可微镜像对称损失**（[`mirror_symmetry.py`](src/wheelleg/learning/mirror_symmetry.py)）+ 五连杆 FK 单测校验 + 保存对称投影，误差压至 **`< 0.07 mm / < 0.03°`**。 |
+| **1** | **前进巡航“冲一下、顿一下”**（`~1.38 Hz` 低阻尼前后摇晃，过坎后连晃 `3~4 s`） | 速度跟踪核过窄导致 Actor 见 `0.2 m/s` 误差就打满 `-140 mNm` 猛反踢低头；闭环俯仰阻尼比仅 $\zeta \approx 0.08$；纯加 PPO 惩罚难以根除。 | 放柔指令斜坡（`0.38 m/s²`, `tau=0.20 s`）+ **速度门控洛伦兹俯仰刚度蒸馏**（[`distill.py`](src/omniloco/workflows/v3/distill.py)）进纯 MLP 权重，冲击回晃 **`13.11° → 1.21°`（11×）**，且零站立偏置。 |
+| **2** | **网络权重自带左右不对称**（静站左高右低 `6.4 mm`、劈叉 `7.3°`、走歪） | 奖励函数里的对称惩罚是软约束，破不了对称性破缺；手动镜像极易搞错左右髋取反与轮动作不取反的符号约定。 | 对 Encoder（3D 潜变量）与 Actor（6D 动作）施加**双向可微镜像对称损失**（[`mirror_symmetry.py`](src/omniloco/learning/mirror_symmetry.py)）+ 五连杆 FK 单测校验 + 保存对称投影，误差压至 **`< 0.07 mm / < 0.03°`**。 |
 | **3** | **高腿长（`0.105–0.110 m`）高速松杆急刹前扑翻车** | 接近五连杆伸展硬限位无撑地余量；高重心急刹猛推轮子瞬间冲过 `30 rad/s` 撞入软限速区，抬头力矩被砍断。 | 运行上限保留 `≥ 5 mm` 伸展余量 + 引入**分段高度-速度-减速度安全包络**（`HeightAdaptiveSlew` / `cmd_slew.c`），`0.105 m` 急刹 **`12/12` 全通**（峰值 `9.38° / 17.89 rad/s`）。 |
 | **4** | **实车高频抖动、相位滞后与静态溜车**（仿真 `+6.8°` vs 实车 `+1.2°`） | 仿真漏建 `200 A/s` 髋斜率限幅、85 Hz 陀螺低通（`1.87 ms`）、150 Hz PLL、25 Hz 轮速低通及 CAN-FD+FOC 总延迟；实车电池质心比初版 CAD 偏前 `5~7 mm`。 | 在仿真管线逐项对齐 `1 kHz` 滤波器与执行延迟队列，更新实测 1.454 kg CAD 惯量/质心（刚体平衡角 `+0.98°`），叠加 `±12 mm` CoM X 与延迟/摩擦域随机化。 |
-| **5** | **外环航向/驻车锁反噬**：高速倒车偏 `200°`、急刹减速度失效、斜台卡死 | 仅靠 `\|yaw - ref\| > 10°` 放飞把平地慢漂误判成撞台阶；松杆时航向锁微小输出屏蔽了 `stop_decel`；过硬航向锁顶死单轮上台偏转。 | 改为**角度 + 冲击（`\|roll\| > 3.5°` 或 `\|gyro_z\| > 0.45`）双条件**才滑移参考角；停车减速度仅按线速度目标独立判定（[`drive_locks.py`](src/wheelleg/core/control/drive_locks.py)）。 |
+| **5** | **外环航向/驻车锁反噬**：高速倒车偏 `200°`、急刹减速度失效、斜台卡死 | 仅靠 `\|yaw - ref\| > 10°` 放飞把平地慢漂误判成撞台阶；松杆时航向锁微小输出屏蔽了 `stop_decel`；过硬航向锁顶死单轮上台偏转。 | 改为**角度 + 冲击（`\|roll\| > 3.5°` 或 `\|gyro_z\| > 0.45`）双条件**才滑移参考角；停车减速度仅按线速度目标独立判定（[`drive_locks.py`](src/omniloco/core/control/drive_locks.py)）。 |
 | **6** | **下台阶不屈膝 & 强练 8 cm 高台导致平地“一直跳”** | 落地瞬间普通腿长跟踪/变化惩罚抵消了屈膝奖励；直驱电机功重比不足以硬扛 8 cm 跌落，强训导致策略过拟合高频弹跳。 | 按电机功重比界定日常地形边界（`5–12 mm` 上坎 + `20–30 mm` 下台阶），高落差动作需在落地 `0.25 s` 内豁免腿长跟踪惩罚并独立技能解耦。 |
-| **7** | **±15° 大倾角冷启动翻车与续训“失忆崩塌”** | 没见过大倾角初始态直接失稳；救车瞬时超 `40 rad/s` 被硬切断；换奖励/地形续训时旧 Critic 估值失真打飞 Actor。 | 用 **`30→36 rad/s` 同向软衰减**替代硬切断（保留全额反向刹车）；续训前先运行 **Critic 预热**（[`guarded_resume.py`](src/wheelleg/learning/guarded_resume.py)）并控 `KL <= 0.005`。 |
+| **7** | **±15° 大倾角冷启动翻车与续训“失忆崩塌”** | 没见过大倾角初始态直接失稳；救车瞬时超 `40 rad/s` 被硬切断；换奖励/地形续训时旧 Critic 估值失真打飞 Actor。 | 用 **`30→36 rad/s` 同向软衰减**替代硬切断（保留全额反向刹车）；续训前先运行 **Critic 预热**（[`guarded_resume.py`](src/omniloco/learning/guarded_resume.py)）并控 `KL <= 0.005`。 |
 | **8** | **跨机器人迁移常见“一开训就炸”** | 左右轮/髋电机正负号填反、沿用小车 `0.14 Nm / 2.3 A` 上限或错误的 `F_support`、未核对 C99 宿主机一致性直接上真机。 | 上电前严格执行 `check-model` → `test`（FK 镜像校验）→ `export-v3`（1,281 样本 + 512 拍 + 6,000 拍自动核对）→ 架空限流 `wl_selftest`。 |
 
 > 👉 **强烈建议在开始自己训练前通读完整排障手册：[docs/TRAINING_TROUBLESHOOTING.md](docs/TRAINING_TROUBLESHOOTING.md)**
@@ -58,28 +58,29 @@
 ## 目录结构
 
 ```text
-src/wheelleg/                唯一主 Python 源码包（PyPA src/ 布局）
+src/omniloco/                唯一主 Python 源码包（PyPA src/ 布局）
 ├── config.py                组合式 JSON 配置加载与实验配方解析
 ├── core/                    纯 PyTorch 核心（零仿真器耦合，不 import isaacgym / mujoco）
-│   ├── model/               RobotSpec、CAD 几何、五连杆运动学、闭环约束与一阶电流环
+│   ├── model/               RobotSpec（五连杆）、ArticulatedRobotSpec（任意 N 关节）、运动学与电流环
 │   ├── observations/        1 kHz IMU/编码器观测、85 Hz 陀螺仪滤波、空间 5 帧历史与延迟队列
-│   ├── control/             RainForce 1 kHz 执行链、HeightAdaptiveSlew、DriveLocks、Direct PD / LQR
-│   └── rewards/             站立平衡、平滑巡航、动作正则化与高斯跟踪奖励
-├── learning/                PPO 训练器、镜像对称约束（mirror_symmetry）、Critic 预热（guarded_resume）
+│   ├── control/             RainForce（轮腿）、JointMITExecution（机械狗/轮足）、HeightAdaptiveSlew、DriveLocks、LQR
+│   └── rewards/             轮腿平衡/巡航、四足步态跟踪/腾空、动作正则化
+├── learning/                PPO 训练器、镜像对称（mirror_symmetry / generic_mirror）、Critic 预热（guarded_resume）
 ├── backends/                严格隔离的双物理仿真后端
 │   ├── spatial_task.py      共享 CUDA 空间平衡与运动任务基类
-│   ├── mujoco/              MuJoCo Warp CUDA 后端、原生闭环与混合坎/台阶地形（mixed_terrain）
+│   ├── mujoco/              MuJoCo Warp CUDA 后端（五连杆闭环/混合地形 + 通用 N 关节四足 QuadrupedWarpEnv）
 │   └── isaacgym/            Isaac Gym 并行物理后端封装
 ├── workflows/
-│   ├── v3/                  参数化 V3 完整流水线（train / distill / evaluate / export_h7 / drive）
+│   ├── v3/                  五连杆轮腿 V3 完整流水线（train / distill / evaluate / export_h7 / drive）
+│   ├── quadruped/           12-DOF 机械狗 / N 关节四足流水线（train / drive / export_c）
 │   └── ...                  通用双后端训练、站立评估、经典 LQR 仿真与后端契约检查
-└── deployment/              参数化 C99 导出器、V3 指令斜坡模板（v3/）、DriveLocks 与安全监控（safety.c）
+└── deployment/              参数化 C99 导出器（轮腿 V3 + 通用 N 关节 generic_c.py）、DriveLocks 与安全监控
 
-configs/                     唯一配置真源（wheelleg/ + common/ + experiments/wheelleg_v3.json）
-assets/wheelleg/             1.454 kg 参考 CAD URDF、视觉/碰撞网格与闭环锚点元数据
-exports/wheelleg_v3/         已验收预训练权重 policy.pt + STM32H723 FP32 C99 部署源码与压缩包
+configs/                     唯一配置真源（wheelleg/ + quadruped/ + common/ + experiments/）
+assets/                      模型资产（wheelleg/ 1.454 kg CAD URDF + quadruped/ 12-DOF MJCF）
+exports/                     开箱预训练权重与验证通过的 FP32 C99 部署包（wheelleg_v3/ + quadruped_dog12/）
 scripts/                     原生 3D MuJoCo 试驾驱动器与预检脚本
-tests/                       358+ 项单元测试、架构边界、五连杆镜像、自定义大机器人与 C99 一致性校验
+tests/                       363+ 项单元测试、架构边界、五连杆镜像、自定义大机器人、机械狗与 C99 一致性校验
 docs/                        排障复盘手册、WheelLeg V3 规格、新机器人扩展指南与架构边界说明
 manage.sh                    统一 CLI 入口
 ```

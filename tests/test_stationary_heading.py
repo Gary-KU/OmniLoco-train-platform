@@ -4,12 +4,12 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.encoder_hold import EncoderHold
-from wheelleg.core.control.execution import RainForceExecution
-from wheelleg.core.control.rainforce import RainForceActuators, RainForceConfig
-from wheelleg.core.observations.odometry import StationaryCalibratedGyroHeading
-from wheelleg.core.observations.sensors import SensorSampler
-from wheelleg.config import standing_config
+from omniloco.core.control.encoder_hold import EncoderHold
+from omniloco.core.control.execution import RainForceExecution
+from omniloco.core.control.rainforce import RainForceActuators, RainForceConfig
+from omniloco.core.observations.odometry import StationaryCalibratedGyroHeading
+from omniloco.core.observations.sensors import SensorSampler
+from omniloco.config import standing_config
 
 
 class StationaryHeadingTest(unittest.TestCase):

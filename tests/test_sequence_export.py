@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from wheelleg.deployment import export_actor_c, export_policy
-from wheelleg.deployment.acceptance import validate_feed_forward_export
+from omniloco.deployment import export_actor_c, export_policy
+from omniloco.deployment.acceptance import validate_feed_forward_export
 
 
 class SequenceExportTest(unittest.TestCase):

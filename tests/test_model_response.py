@@ -2,14 +2,14 @@
 from copy import deepcopy
 import unittest
 
-from wheelleg.core.rewards.model_response import (motor_model_for_trial, apply_trial_damping,
+from omniloco.core.rewards.model_response import (motor_model_for_trial, apply_trial_damping,
     apply_startup_balance_candidate, apply_startup_assistance_profile)
 
 
 class ModelResponseTest(unittest.TestCase):
     def test_low_speed_reward_prefers_tracking_over_overshoot_and_stopping(self):
         import torch
-        from wheelleg.core.rewards.standing import low_speed_tracking_reward
+        from omniloco.core.rewards.standing import low_speed_tracking_reward
 
         for direction in (1, -1):
             speed = direction * torch.tensor([0.10, 0.20, 0.00])
@@ -24,7 +24,7 @@ class ModelResponseTest(unittest.TestCase):
 
     def test_parked_wheel_target_is_soft_and_only_after_startup(self):
         import torch
-        from wheelleg.core.rewards.startup import StationaryWheelSpeedCost
+        from omniloco.core.rewards.startup import StationaryWheelSpeedCost
 
         class Env:
             num_envs = 3
@@ -47,7 +47,7 @@ class ModelResponseTest(unittest.TestCase):
 
     def test_parked_cost_ramps_in_and_tracks_jitter_only_when_parked(self):
         import torch
-        from wheelleg.core.rewards.startup import StationaryWheelSpeedCost, StartupWheelMetrics
+        from omniloco.core.rewards.startup import StationaryWheelSpeedCost, StartupWheelMetrics
 
         class Env:
             num_envs = 5
@@ -76,8 +76,8 @@ class ModelResponseTest(unittest.TestCase):
         self.assertEqual(report['Parked/wheel_over_2_rad_s_fraction'], .5)
 
     def test_synchronous_can_keeps_period_and_delays_all_six(self):
-        from wheelleg.config import standing_config
-        from wheelleg.core.control.base_execution import make_execution
+        from omniloco.config import standing_config
+        from omniloco.core.control.base_execution import make_execution
         import torch
         cfg = standing_config(.09)
         cfg['simulation_can_sync_delay_s'] = .0005
@@ -123,7 +123,7 @@ class ModelResponseTest(unittest.TestCase):
         self.assertEqual(before, candidate)
 
     def test_startup_profile_keeps_limits(self):
-        from wheelleg.config import standing_config
+        from omniloco.config import standing_config
         source=standing_config(.08)
         candidate=deepcopy(source)
         apply_startup_balance_candidate(candidate,startup_height_m=.08)
@@ -135,7 +135,7 @@ class ModelResponseTest(unittest.TestCase):
         self.assertNotIn('startup_balance',source['control'])
 
     def test_direct_stage_only_removes_balance_feedback(self):
-        from wheelleg.config import standing_config
+        from omniloco.config import standing_config
         full=standing_config(.09)
         direct=deepcopy(full)
         apply_startup_assistance_profile(full,'full',.09)

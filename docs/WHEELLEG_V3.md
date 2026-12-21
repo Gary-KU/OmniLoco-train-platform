@@ -10,11 +10,11 @@
 
 1. **Zero-Rocking Dead-Beat Cruise (`11×` disturbance reduction)**:
    - Standard RL balance policies with low pitch stiffness exhibit a lightly damped (~1.38 Hz, $\zeta \approx 0.08$) forward pitch-velocity rocking mode after curbs, steps, or floor seams.
-   - `wheelleg.workflows.v3.distill` distills a smooth speed-gated Lorentzian pitch-stiffness residual directly into the pure Actor MLP weights (Encoder frozen, unchanged C99 ABI):
+   - `omniloco.workflows.v3.distill` distills a smooth speed-gated Lorentzian pitch-stiffness residual directly into the pure Actor MLP weights (Encoder frozen, unchanged C99 ABI):
      $$\Delta a_w = k_p \cdot \frac{v_{\text{cmd}}^4}{v_{\text{cmd}}^4 + v_0^4} \cdot \frac{\theta - \theta_0(v_{\text{cmd}})}{1 + \left(\frac{\theta - \theta_0(v_{\text{cmd}})}{s}\right)^2}$$
    - The 4th-order Butterworth speed gate (`v0 = 0.14 m/s`) keeps zero DC bias during standing and $\pm 12\text{ mm}$ CoM parking (`DriveLocks` retains full authority), while the Lorentzian rolloff (`s = 0.16 rad`) avoids wheel overspeed during $\pm 15^\circ$ cold-start recovery.
 2. **Exact Left/Right Mirror Symmetry (`< 0.07 mm / < 0.03°`)**:
-   - Two-sided differentiable mirror-consistency loss on both Encoder (`3D` body velocity latent `[+vx, -vy, +vz]`) and Actor (`6D` raw action `[-rf, -rh, -lf, -lh, +rw, +lw]`) in `src/wheelleg/learning/mirror_symmetry.py`, verified against five-bar forward kinematics in `tests/test_wheelleg_v3_contracts.py`.
+   - Two-sided differentiable mirror-consistency loss on both Encoder (`3D` body velocity latent `[+vx, -vy, +vz]`) and Actor (`6D` raw action `[-rf, -rh, -lf, -lh, +rw, +lw]`) in `src/omniloco/learning/mirror_symmetry.py`, verified against five-bar forward kinematics in `tests/test_wheelleg_v3_contracts.py`.
 3. **Height-Adaptive Speed & Braking Safety Envelope (`HeightAdaptiveSlew` / `cmd_slew.c`)**:
    - Limits normal leg extension to `[0.085, 0.105] m` (reserving `>= 5 mm` downward compliance margin) with piecewise-linear envelope:
      - `L <= 0.090 m`: `|vx_max| = 0.70 m/s`, `accel = 0.38 m/s²`, `stop_decel = 0.50 m/s²`

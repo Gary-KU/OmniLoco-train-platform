@@ -19,11 +19,11 @@ sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'third_party')]
 import numpy as np
 import torch
 
-from wheelleg.backends import make_environment
-from wheelleg.learning.checkpoints import validate_model_fingerprint
-from wheelleg.learning.policy import make_policy
-from wheelleg.core.model.geometry import asset_fingerprint
-from wheelleg.core.rewards.motion_parking_score import MotionParkingProtocol, score_motion_parking
+from omniloco.backends import make_environment
+from omniloco.learning.checkpoints import validate_model_fingerprint
+from omniloco.learning.policy import make_policy
+from omniloco.core.model.geometry import asset_fingerprint
+from omniloco.core.rewards.motion_parking_score import MotionParkingProtocol, score_motion_parking
 
 
 def sha256(path):
@@ -229,7 +229,7 @@ def rescore_result(output):
         run['passed'] = sum(score['passed'] for score in scores)
     result['passed'] = sum(run['passed'] for run in result['runs'])
     result['cases'] = sum(run['cases'] for run in result['runs'])
-    scorer = ROOT / 'src/wheelleg/core/rewards/motion_parking_score.py'
+    scorer = ROOT / 'src/omniloco/core/rewards/motion_parking_score.py'
     result['scoring_source_sha256'] = {str(scorer.relative_to(ROOT)): sha256(scorer)}
     write_json(output, result)
 
@@ -260,7 +260,7 @@ def main():
     protocol = MotionParkingProtocol()
     if args.stop_only:
         protocol = replace(protocol, hold_s=0.)
-    sources = sorted((ROOT / 'src' / 'wheelleg').rglob('*.py'))
+    sources = sorted((ROOT / 'src' / 'omniloco').rglob('*.py'))
     sources += [Path(__file__).resolve()]
     result = dict(schema='motion_parking_qualification_v1', checkpoint=str(args.checkpoint.resolve()),
                   checkpoint_sha256=sha256(args.checkpoint), checkpoint_iteration=state.get('iter'),

@@ -6,12 +6,12 @@ import unittest
 import numpy as np
 import torch
 
-from wheelleg.backends.mujoco.model_randomization import HostModelRandomizer, validate_model_randomization
-from wheelleg.config import standing_config
-from wheelleg.core.control.execution import RainForceExecution
-from wheelleg.core.control.execution_randomization import ExecutionRandomizer
-from wheelleg.core.control.leg_control import hip_targets
-from wheelleg.core.observations.sensors import encoder_leg_state
+from omniloco.backends.mujoco.model_randomization import HostModelRandomizer, validate_model_randomization
+from omniloco.config import standing_config
+from omniloco.core.control.execution import RainForceExecution
+from omniloco.core.control.execution_randomization import ExecutionRandomizer
+from omniloco.core.control.leg_control import hip_targets
+from omniloco.core.observations.sensors import encoder_leg_state
 
 
 def model_fixture():

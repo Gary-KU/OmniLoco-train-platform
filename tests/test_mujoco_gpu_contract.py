@@ -16,9 +16,9 @@ import unittest
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
-PHYSICS = ROOT / "src/wheelleg/backends/mujoco/warp_physics.py"
-ENVIRONMENT = ROOT / "src/wheelleg/backends/spatial_task.py"
-ADAPTER = ROOT / "src/wheelleg/backends/mujoco/warp_environment.py"
+PHYSICS = ROOT / "src/omniloco/backends/mujoco/warp_physics.py"
+ENVIRONMENT = ROOT / "src/omniloco/backends/spatial_task.py"
+ADAPTER = ROOT / "src/omniloco/backends/mujoco/warp_environment.py"
 
 
 def method(name):
@@ -58,7 +58,7 @@ class GpuSourceContractTest(unittest.TestCase):
             calls = {called_name(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
             self.assertFalse(calls & forbidden, (file, calls & forbidden))
             imports = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
-            self.assertNotIn("wheelleg.backends.mujoco.environment", imports)
+            self.assertNotIn("omniloco.backends.mujoco.environment", imports)
         step_calls = [called_name(n.func) for n in ast.walk(method("step")) if isinstance(n, ast.Call)]
         self.assertEqual(step_calls.count("self.wp.capture_launch"), 1)
         self.assertNotIn("self.forward", step_calls)

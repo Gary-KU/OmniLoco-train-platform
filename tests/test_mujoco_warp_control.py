@@ -4,15 +4,15 @@ import unittest
 from unittest.mock import Mock
 import torch
 
-from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
-from wheelleg.config import standing_config
-from wheelleg.core.control.encoder_hold import EncoderHold
-from wheelleg.core.control.parking_pitch_trim import ParkingPitchTrim
-from wheelleg.core.control.drive_velocity_reference import DriveVelocityReference
-from wheelleg.core.control.rainforce import RainForceConfig
-from wheelleg.core.observations.odometry import EncoderPositionSampler
-from wheelleg.core.observations.sensors import SensorSampler, build_sensor_frame
-from wheelleg.core.model.robot_spec import resolve_robot_spec
+from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+from omniloco.config import standing_config
+from omniloco.core.control.encoder_hold import EncoderHold
+from omniloco.core.control.parking_pitch_trim import ParkingPitchTrim
+from omniloco.core.control.drive_velocity_reference import DriveVelocityReference
+from omniloco.core.control.rainforce import RainForceConfig
+from omniloco.core.observations.odometry import EncoderPositionSampler
+from omniloco.core.observations.sensors import SensorSampler, build_sensor_frame
+from omniloco.core.model.robot_spec import resolve_robot_spec
 
 
 class FakePhysics:

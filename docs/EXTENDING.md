@@ -1,6 +1,6 @@
 # 扩展指南：接入新机器人、新控制器与新实验配方
 
-得益于 `src/wheelleg/core/` 的声明式 `RobotSpec` 与参数化 C99 代码生成，**任意尺寸、重量、连杆长度和电机参数的五连杆并联轮腿机器人**均可无需修改 Python / C 源码，直接跑通 **校验 → 训练 → 死区蒸馏 → 评测 → 嵌入式 C99 部署导出** 全链路。
+得益于 `src/omniloco/core/` 的声明式 `RobotSpec` 与参数化 C99 代码生成，**任意尺寸、重量、连杆长度和电机参数的五连杆并联轮腿机器人**均可无需修改 Python / C 源码，直接跑通 **校验 → 训练 → 死区蒸馏 → 评测 → 嵌入式 C99 部署导出** 全链路。
 
 ---
 
@@ -79,7 +79,7 @@
 
 ## 2. 接入任意 12-DOF 机械狗 / 16-DOF 轮足四足（零改代码全流程）
 
-依托 [ArticulatedRobotSpec](../src/wheelleg/core/model/articulated_spec.py)、[JointMITExecution](../src/wheelleg/core/control/joint_mit.py)、[GenericJointMirror](../src/wheelleg/learning/generic_mirror.py) 与 [generic_c.py](../src/wheelleg/deployment/generic_c.py)，你可以直接接入任意开源或自研四足（Unitree Go2 / A1 / Aliengo / Lite3 / Mini Cheetah / 16-DOF 轮足狗）：
+依托 [ArticulatedRobotSpec](../src/omniloco/core/model/articulated_spec.py)、[JointMITExecution](../src/omniloco/core/control/joint_mit.py)、[GenericJointMirror](../src/omniloco/learning/generic_mirror.py) 与 [generic_c.py](../src/omniloco/deployment/generic_c.py)，你可以直接接入任意开源或自研四足（Unitree Go2 / A1 / Aliengo / Lite3 / Mini Cheetah / 16-DOF 轮足狗）：
 
 1. 将你的 MJCF（`.xml`）或 URDF（`.urdf`）放到 `assets/<my_dog>/`；
 2. 复制 [configs/quadruped/robot.json](../configs/quadruped/robot.json) 为 `configs/<my_dog>/robot.json`，按你的模型填写：
@@ -101,18 +101,18 @@
 如果你的轮腿不是五连杆闭环，而是**串联两连杆（每腿 1 髋 + 1 膝 + 1 轮，同为 6 主动 DOF）**：
 - `SpatialTask`、`MujocoWarpWheelLeg`、1 kHz 延迟/滤波模型、125D 空间序列观测、PPO 训练与死区蒸馏流水线均可以直接复用；
 - 需要替换以下 3 处运动学绑定：
-  1. [src/wheelleg/core/model/kinematics.py](../src/wheelleg/core/model/kinematics.py) 中的 `fivebar()` 与 `inverse_symmetric()`；
-  2. [src/wheelleg/core/control/leg_control.py](../src/wheelleg/core/control/leg_control.py) 中的 `_radial_leg_jacobian()`（用于径向重力前馈）；
-  3. [src/wheelleg/workflows/v3/export_h7.py](../src/wheelleg/workflows/v3/export_h7.py) 中 `emit_h7_policy_c()` 生成的 C99 `ik()` 函数。
+  1. [src/omniloco/core/model/kinematics.py](../src/omniloco/core/model/kinematics.py) 中的 `fivebar()` 与 `inverse_symmetric()`；
+  2. [src/omniloco/core/control/leg_control.py](../src/omniloco/core/control/leg_control.py) 中的 `_radial_leg_jacobian()`（用于径向重力前馈）；
+  3. [src/omniloco/workflows/v3/export_h7.py](../src/omniloco/workflows/v3/export_h7.py) 中 `emit_h7_policy_c()` 生成的 C99 `ik()` 函数。
 
 ---
 
 ## 3. 接入自定义控制器执行链（`ExecutionChain`）
 
-1. 继承 [src/wheelleg/core/control/base_execution.py](../src/wheelleg/core/control/base_execution.py) 中的 `ExecutionChain`，实现 `reset`、`prepare`、`apply_substep`。
+1. 继承 [src/omniloco/core/control/base_execution.py](../src/omniloco/core/control/base_execution.py) 中的 `ExecutionChain`，实现 `reset`、`prepare`、`apply_substep`。
 2. 注册你的执行链：
    ```python
-   from wheelleg.core.control.base_execution import ExecutionChain, register_execution
+   from omniloco.core.control.base_execution import ExecutionChain, register_execution
 
    class MyExecution(ExecutionChain):
        ...

@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 import torch
-from wheelleg.core.control.scenario_coverage import ScenarioCoverage
+from omniloco.core.control.scenario_coverage import ScenarioCoverage
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -122,7 +122,7 @@ class ScenarioCoverageTests(unittest.TestCase):
         self.assertEqual(s.counters[case].tolist()[1:7],[5,5,5,1,1,0])
 
     def test_startup_wait_does_not_consume_the_first_motion_segment(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         coverage = ScenarioCoverage(1, 'cpu', 1., config())
         coverage.next_allocation = 27
@@ -150,7 +150,7 @@ class ScenarioCoverageTests(unittest.TestCase):
         self.assertEqual(int(coverage.counters[:, 3].sum()), coverage.drive_ticks)
 
     def test_staged_takeoff_does_not_consume_the_high_speed_segment(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         coverage = ScenarioCoverage(3, 'cpu', 1., config())
         pending = torch.tensor([[1., 0., .2, .09], [-1., 0., -.2, .09], [1., 0., 0., .09]])
@@ -170,7 +170,7 @@ class ScenarioCoverageTests(unittest.TestCase):
         torch.testing.assert_close(coverage.age, torch.tensor([0, 0, 1]))
 
     def test_rolling_start_advances_motion_without_consuming_the_stationary_gate(self):
-        from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+        from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
 
         coverage = ScenarioCoverage(2, 'cpu', 1., config())
         coverage.next_allocation = 27

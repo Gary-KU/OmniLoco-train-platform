@@ -2,7 +2,7 @@
 import math
 import unittest
 import torch
-from wheelleg.core.control.execution import RainForceExecution
+from omniloco.core.control.execution import RainForceExecution
 
 
 class WheelFeedbackFilterTest(unittest.TestCase):

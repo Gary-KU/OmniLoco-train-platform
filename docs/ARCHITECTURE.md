@@ -1,11 +1,11 @@
 # 架构与代码导读
 
-本项目采用标准 Python `src/` 布局，以单一源码包 `src/wheelleg/` 为中心，按**“纯核心 → 学习器 → 隔离的双物理后端 → 统一工作流与部署”**四层组织，并通过单元测试 [tests/test_architecture_boundaries.py](../tests/test_architecture_boundaries.py) 自动守卫模块边界。
+本项目采用标准 Python `src/` 布局，以单一源码包 `src/omniloco/` 为中心，按**“纯核心 → 学习器 → 隔离的双物理后端 → 统一工作流与部署”**四层组织，并通过单元测试 [tests/test_architecture_boundaries.py](../tests/test_architecture_boundaries.py) 自动守卫模块边界。
 
 ## 1. 分层与模块边界
 
 ```text
-src/wheelleg/
+src/omniloco/
 ├── __init__.py                  REPO_ROOT 与 third_party/rsl_rl 路径注入
 ├── config.py                    JSON 基础配置 + 实验配方 + 点号覆盖解析
 ├── core/                        【纯逻辑层】严禁 import isaacgym 或 mujoco
@@ -79,15 +79,15 @@ src/wheelleg/
 
 由 [tests/test_architecture_boundaries.py](../tests/test_architecture_boundaries.py) 在每次 `./manage.sh test` 时静态强制检查：
 
-1. **核心零仿真器耦合**：`src/wheelleg/core/` 绝不导入 `isaacgym` 或 `mujoco`。
-2. **双后端完全隔离**：`src/wheelleg/backends/mujoco/` 绝不导入 `isaacgym` 或 `wheelleg.backends.isaacgym`；反之亦然。
+1. **核心零仿真器耦合**：`src/omniloco/core/` 绝不导入 `isaacgym` 或 `mujoco`。
+2. **双后端完全隔离**：`src/omniloco/backends/mujoco/` 绝不导入 `isaacgym` 或 `omniloco.backends.isaacgym`；反之亦然。
 3. **配置真源唯一**：`configs/` 是唯一配置来源，训练与仿真代码不反向依赖 `exports/`。
-4. **延迟后端导入**：`src/wheelleg/backends/__init__.py` 仅在调用 `make_environment()` 时按需导入目标后端，确保 MuJoCo 环境无须安装 Isaac Gym。
+4. **延迟后端导入**：`src/omniloco/backends/__init__.py` 仅在调用 `make_environment()` 时按需导入目标后端，确保 MuJoCo 环境无须安装 Isaac Gym。
 
 ## 3. 数据约定与控制时序
 
 - **坐标系**：X 前、Y 左、Z 上。
-- **观测（132 维）**：6 帧历史 × 22 维（13 维带噪延迟传感器状态 + 3 维指令 + 6 维上一拍动作），定义于 [src/wheelleg/core/observations/sensors.py](../src/wheelleg/core/observations/sensors.py)。
-- **动作（6 维，`position_velocity_v1`）**：顺序为 `[左前髋, 左后髋, 右前髋, 右后髋, 左轮, 右轮]`（[src/wheelleg/core/constants.py](../src/wheelleg/core/constants.py)）；前 4 维为相对逆解髋角偏移（`±0.2 rad`），后 2 维为左右轮前向目标角速度（`±10 rad/s`）。
+- **观测（132 维）**：6 帧历史 × 22 维（13 维带噪延迟传感器状态 + 3 维指令 + 6 维上一拍动作），定义于 [src/omniloco/core/observations/sensors.py](../src/omniloco/core/observations/sensors.py)。
+- **动作（6 维，`position_velocity_v1`）**：顺序为 `[左前髋, 左后髋, 右前髋, 右后髋, 左轮, 右轮]`（[src/omniloco/core/constants.py](../src/omniloco/core/constants.py)）；前 4 维为相对逆解髋角偏移（`±0.2 rad`），后 2 维为左右轮前向目标角速度（`±10 rad/s`）。
 - **控制频率**：物理步长 `0.0005 s`（2 kHz），执行链更新 500 Hz / 反馈采样 1 kHz，RL 策略默认按配置周期更新。
 - **电机约束**：髋峰值 `±0.68 N·m`（超连续值 `±0.32 N·m` 累计 2 s 后回合内降额），轮电机 `±0.10 N·m`，超速保护与力矩限幅在两个后端保持一致。

@@ -21,15 +21,15 @@ import numpy as np
 import torch
 
 from evaluate_motion_parking import fixed_pitch_bias
-from wheelleg.core.control.drive_locks import CFG, DriveLocks
-from wheelleg.core.control.commands import PreviewSlew
-from wheelleg.backends import make_environment
-from wheelleg.core.model.geometry import asset_fingerprint
-from wheelleg.learning.checkpoints import validate_model_fingerprint
-from wheelleg.learning.policy import make_policy
+from omniloco.core.control.drive_locks import CFG, DriveLocks
+from omniloco.core.control.commands import PreviewSlew
+from omniloco.backends import make_environment
+from omniloco.core.model.geometry import asset_fingerprint
+from omniloco.learning.checkpoints import validate_model_fingerprint
+from omniloco.learning.policy import make_policy
 
 
-from wheelleg.backends.mujoco.keyboard import KeyboardCommands, KeyboardViewer
+from omniloco.backends.mujoco.keyboard import KeyboardCommands, KeyboardViewer
 
 GEARS = (.25, .45, .60, .80)
 

@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = ROOT / "src"
-PKG_ROOT = SRC_ROOT / "wheelleg"
+PKG_ROOT = SRC_ROOT / "omniloco"
 
 
 def _iter_python_files(directory: Path):
@@ -48,8 +48,8 @@ def _module_exists(mod: str) -> bool:
 
 
 class ArchitectureBoundaryTest(unittest.TestCase):
-    def test_all_wheelleg_and_test_imports_resolve(self):
-        legacy_prefixes = ("legged_gym", "sim2sim", "training")
+    def test_all_omniloco_and_test_imports_resolve(self):
+        legacy_prefixes = ("legged_gym", "sim2sim", "training", "wheelleg")
         for folder in (PKG_ROOT, ROOT / "tests"):
             for path in _iter_python_files(folder):
                 for imp in _extract_imports(path):
@@ -59,7 +59,7 @@ class ArchitectureBoundaryTest(unittest.TestCase):
                         legacy_prefixes,
                         f"Legacy import '{imp}' found in {path.relative_to(ROOT)}",
                     )
-                    if top == "wheelleg":
+                    if top == "omniloco":
                         self.assertTrue(
                             _module_exists(imp),
                             f"Unresolved internal import '{imp}' in {path.relative_to(ROOT)}",
@@ -84,7 +84,7 @@ class ArchitectureBoundaryTest(unittest.TestCase):
                     f"Isaac Gym imported in MuJoCo backend: {path.relative_to(ROOT)}",
                 )
                 self.assertFalse(
-                    imp.startswith("wheelleg.backends.isaacgym"),
+                    imp.startswith("omniloco.backends.isaacgym"),
                     f"Cross-backend import '{imp}' in {path.relative_to(ROOT)}",
                 )
         for path in _iter_python_files(PKG_ROOT / "backends" / "isaacgym"):
@@ -95,7 +95,7 @@ class ArchitectureBoundaryTest(unittest.TestCase):
                     f"MuJoCo imported in Isaac Gym backend: {path.relative_to(ROOT)}",
                 )
                 self.assertFalse(
-                    imp.startswith("wheelleg.backends.mujoco"),
+                    imp.startswith("omniloco.backends.mujoco"),
                     f"Cross-backend import '{imp}' in {path.relative_to(ROOT)}",
                 )
 

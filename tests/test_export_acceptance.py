@@ -6,9 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from wheelleg.config import standing_config, load_acceptance_config
-from wheelleg.deployment.acceptance import validate_export_reports
-from wheelleg.learning.checkpoints import runtime_profile_digest
+from omniloco.config import standing_config, load_acceptance_config
+from omniloco.deployment.acceptance import validate_export_reports
+from omniloco.learning.checkpoints import runtime_profile_digest
 
 
 class ExportAcceptanceTest(unittest.TestCase):

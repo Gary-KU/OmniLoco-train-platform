@@ -7,9 +7,9 @@ import unittest
 
 import torch
 
-from wheelleg.config import standing_config
-from wheelleg.core.control.base_execution import list_executions, make_execution
-from wheelleg.core.control.lqr import (
+from omniloco.config import standing_config
+from omniloco.core.control.base_execution import list_executions, make_execution
+from omniloco.core.control.lqr import (
     MyLegwheelLQRExecution,
     WheelDisturbanceObserver,
     lqr_gain_parking,
@@ -17,8 +17,8 @@ from wheelleg.core.control.lqr import (
     vmc_hip_torques,
     vmc_leg_jacobian,
 )
-from wheelleg.core.control.leg_control import hip_targets
-from wheelleg.core.observations.sensors import encoder_leg_state
+from omniloco.core.control.leg_control import hip_targets
+from omniloco.core.observations.sensors import encoder_leg_state
 
 
 class MyLegwheelLQRTest(unittest.TestCase):
@@ -107,10 +107,10 @@ class MyLegwheelLQRTest(unittest.TestCase):
 
     def test_mujoco_gpu_rejects_lqr_before_constructing_physics(self):
         from unittest.mock import patch
-        from wheelleg.backends import make_environment
+        from omniloco.backends import make_environment
 
         cfg = standing_config(height=0.09, robot="wheelleg", controller="lqr")
-        with patch("wheelleg.backends.mujoco.warp_physics.WarpPhysics") as physics:
+        with patch("omniloco.backends.mujoco.warp_physics.WarpPhysics") as physics:
             for backend in ("mujoco", "mujoco_warp"):
                 with self.subTest(backend=backend):
                     with self.assertRaisesRegex(NotImplementedError, "Rainforce execution chain"):

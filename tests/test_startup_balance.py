@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.startup_balance import (
+from omniloco.core.control.startup_balance import (
     candidate_startup_balance_config,
     startup_wheel_request,
     validate_startup_balance_config,

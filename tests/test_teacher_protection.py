@@ -8,8 +8,8 @@ import unittest
 
 import torch
 import test_spatial_sequence as fixtures
-from wheelleg.learning.ppo_trainer import PPOTrainer
-from wheelleg.learning.teacher_protection import TeacherProtection, attach_teacher
+from omniloco.learning.ppo_trainer import PPOTrainer
+from omniloco.learning.teacher_protection import TeacherProtection, attach_teacher
 
 
 class TeacherTests(unittest.TestCase):

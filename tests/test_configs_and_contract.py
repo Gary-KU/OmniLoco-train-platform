@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from wheelleg.config import CONFIG_DIR, standing_config, training_config
+from omniloco.config import CONFIG_DIR, standing_config, training_config
 
 ROOT = Path(__file__).resolve().parents[1]
 

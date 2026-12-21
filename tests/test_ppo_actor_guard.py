@@ -12,7 +12,7 @@ from unittest.mock import patch
 import torch
 from torch.distributions import Normal, kl_divergence
 
-from wheelleg.learning.policy import make_policy
+from omniloco.learning.policy import make_policy
 from rsl_rl.algorithms import PPO
 
 

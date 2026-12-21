@@ -1,8 +1,8 @@
 import unittest
 import torch
-from wheelleg.config import standing_config
-from wheelleg.core.control.execution import RainForceExecution
-from wheelleg.learning.teacher_protection import policy_only_control
+from omniloco.config import standing_config
+from omniloco.core.control.execution import RainForceExecution
+from omniloco.learning.teacher_protection import policy_only_control
 
 
 class PolicyOnlyTest(unittest.TestCase):
@@ -32,7 +32,7 @@ class PolicyOnlyTest(unittest.TestCase):
             policy_only_control({'moving_pitch_priority': True})
 
     def test_wheel_only_reversal_has_both_penalties(self):
-        from wheelleg.core.rewards.action_regularization import ActionRegularization
+        from omniloco.core.rewards.action_regularization import ActionRegularization
         cost = ActionRegularization(1, 'cpu', .04, .02, smooth_wheels=True)
         a = torch.tensor([[0., 0., 0., 0., 1., -1.]])
         cost.reward(a)
@@ -41,7 +41,7 @@ class PolicyOnlyTest(unittest.TestCase):
         torch.testing.assert_close(cost.reward(a), torch.tensor([-.12]))
 
     def test_no_startup_torque_ramp_or_speed_attenuation(self):
-        from wheelleg.core.control.rainforce import RainForceActuators, RainForceConfig
+        from omniloco.core.control.rainforce import RainForceActuators, RainForceConfig
         core = RainForceActuators(1, config=RainForceConfig(
             wheel_slew_nm_s=None, wheel_guard_rad_s=40., allocation='common_first'))
         for sign in (1., -1.):

@@ -9,13 +9,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from wheelleg.config import load_experiment_config, standing_config
-from wheelleg.core.control.rainforce import (
+from omniloco.config import load_experiment_config, standing_config
+from omniloco.core.control.rainforce import (
     RainForceConfig, action_contract, validate_checkpoint_action_contract,
     validate_checkpoint_action_transfer,
 )
-from wheelleg.deployment.acceptance import write_controller_config
-from wheelleg.workflows.train import (
+from omniloco.deployment.acceptance import write_controller_config
+from omniloco.workflows.train import (
     SENSOR_MEASUREMENT_KEYS, apply_controller_override, configure_sensor_measurement,
     main, validate_sensor_measurement_transfer,
 )
@@ -255,10 +255,10 @@ class TrainClockWiringTest(unittest.TestCase):
                 if actor_only:
                     args += ['--actor-only']
             with patch.object(sys, 'argv', args), \
-                 patch('wheelleg.config.load_experiment_config', return_value=recipe), \
-                 patch('wheelleg.core.model.geometry.asset_fingerprint', return_value='fixture'), \
-                 patch('wheelleg.backends.make_environment', return_value=SimpleNamespace()) as environment, \
-                 patch('wheelleg.learning.ppo_trainer.PPOTrainer', side_effect=trainer), \
+                 patch('omniloco.config.load_experiment_config', return_value=recipe), \
+                 patch('omniloco.core.model.geometry.asset_fingerprint', return_value='fixture'), \
+                 patch('omniloco.backends.make_environment', return_value=SimpleNamespace()) as environment, \
+                 patch('omniloco.learning.ppo_trainer.PPOTrainer', side_effect=trainer), \
                  patch('torch.load', return_value=saved), patch('torch.manual_seed'), patch('torch.set_num_threads'):
                 try:
                     main()
@@ -287,7 +287,7 @@ class TrainClockWiringTest(unittest.TestCase):
         hashes = result['metadata']['balance_provenance']['source_sha256']
         for relative in ('core/observations/sensors.py', 'core/observations/odometry.py',
                          'core/control/encoder_hold.py', 'core/control/parking_pitch_trim.py'):
-            self.assertIn('src/wheelleg/' + relative, hashes)
+            self.assertIn('src/omniloco/' + relative, hashes)
 
     def test_clock_change_full_resume_rejected_before_environment(self):
         with self.assertRaisesRegex(ValueError, 'actor-only'):

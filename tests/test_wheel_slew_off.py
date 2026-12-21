@@ -1,7 +1,7 @@
 import unittest
 import torch
-from wheelleg.core.control.rainforce import RainForceConfig, RainForceActuators
-from wheelleg.learning.teacher_protection import validate_wheel_profile_transfer
+from omniloco.core.control.rainforce import RainForceConfig, RainForceActuators
+from omniloco.learning.teacher_protection import validate_wheel_profile_transfer
 
 class WheelSlewOffTests(unittest.TestCase):
     def test_full_reversal_in_single_control_tick(self):

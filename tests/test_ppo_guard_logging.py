@@ -13,7 +13,7 @@ import unittest
 import torch
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
-from wheelleg.learning.ppo_trainer import PPOTrainer
+from omniloco.learning.ppo_trainer import PPOTrainer
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -166,7 +166,7 @@ class PPOGuardLoggingTest(unittest.TestCase):
                 self.assertGreater(restored.algorithm.last_update_guard_stats['actor_steps_attempted'], 0)
 
     def test_workflow_full_resume_keeps_guard_separated_critic_rate(self):
-        tree = ast.parse((ROOT / 'src/wheelleg/workflows/train.py').read_text())
+        tree = ast.parse((ROOT / 'src/omniloco/workflows/train.py').read_text())
         branch = next(node.body[0] for node in ast.walk(tree)
                       if isinstance(node, ast.If) and node.body
                       and isinstance(node.test, ast.Compare)
@@ -205,7 +205,7 @@ class PPOGuardLoggingTest(unittest.TestCase):
                             yaw_grid_changed=False, scenario_start_changed=False, linear_slew_transition=None))
 
     def test_provenance_computes_actual_ppo_source_hash(self):
-        tree = ast.parse((ROOT / 'src/wheelleg/workflows/train.py').read_text())
+        tree = ast.parse((ROOT / 'src/omniloco/workflows/train.py').read_text())
         expression = next(node.value for node in ast.walk(tree)
                           if isinstance(node, ast.keyword) and node.arg == 'source_sha256')
         hashes = eval(compile(ast.Expression(body=deepcopy(expression)), '<actual source hashes>', 'eval'),

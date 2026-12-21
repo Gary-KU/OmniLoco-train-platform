@@ -361,7 +361,7 @@ class PPO:
         actor_limit = 1.5 * self.desired_kl if sequence_guard else self.max_actor_kl
         if actor_limit is not None and not critic_only:
             cls = type(self.actor_critic)
-            cacheable = (sequence_guard and cls.__module__ == 'wheelleg.learning.sequence_policy'
+            cacheable = (sequence_guard and cls.__module__ == 'omniloco.learning.sequence_policy'
                          and cls.__name__ == 'SpatialSequenceActorCritic'
                          and all(type(m) in (nn.Sequential, nn.Linear, nn.ELU)
                                  for m in self.actor_critic.encoder.modules()))
@@ -482,7 +482,7 @@ class PPO:
                 loss = loss + self.teacher_protection.loss(self.actor_critic)
 
             if sequence_guard and not actor_guard_stopped and not critic_only and mirror_enabled:
-                from wheelleg.learning.mirror_symmetry import mirror_loss
+                from omniloco.learning.mirror_symmetry import mirror_loss
                 penalty = mirror_loss(self.actor_critic, obs_batch, mu_batch, mirror_cfg)
                 if hasattr(self, "mirror_stats"):
                     self.mirror_stats.append(penalty.detach())
@@ -572,7 +572,7 @@ class PPO:
                     else:
                         extra_loss = vel_est_loss
                     if mirror_enabled:
-                        from wheelleg.learning.mirror_symmetry import encoder_mirror_loss
+                        from omniloco.learning.mirror_symmetry import encoder_mirror_loss
                         extra_loss = extra_loss + encoder_mirror_loss(
                             self.actor_critic, obs_history_batch, latent_batch, mirror_cfg
                         )

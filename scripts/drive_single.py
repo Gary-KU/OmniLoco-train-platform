@@ -142,8 +142,8 @@ class SingleWorld:
 
     def drive_step(self,actions):
         """The deployment-only path omits training metrics, rewards and Critic."""
-        from wheelleg.core.control.commands import slew_commands
-        from wheelleg.core.observations.spatial import build_spatial_frame
+        from omniloco.core.control.commands import slew_commands
+        from omniloco.core.observations.spatial import build_spatial_frame
         e=self.e
         if not torch.isfinite(actions).all():
             raise ValueError('Non-finite policy output')

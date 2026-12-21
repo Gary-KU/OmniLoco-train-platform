@@ -3,7 +3,7 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.drive_velocity_reference import DriveVelocityReference
+from omniloco.core.control.drive_velocity_reference import DriveVelocityReference
 
 
 class DriveVelocityReferenceTest(unittest.TestCase):

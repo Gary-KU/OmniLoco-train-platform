@@ -9,7 +9,7 @@ import unittest
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "src/wheelleg/deployment"
+SCRIPTS = ROOT / "src/omniloco/deployment"
 
 
 class WheelGuardExportTest(unittest.TestCase):

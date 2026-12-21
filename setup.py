@@ -1,13 +1,13 @@
-"""Editable package install supporting both Isaac Gym (3.8) and MuJoCo (3.10+)."""
+"""Editable package install for OmniLoco (MuJoCo Warp CUDA 3.10+ and Isaac Gym 3.8)."""
 
 from setuptools import find_packages, setup
 
 setup(
-    name="wheelleg-rl",
-    version="0.4.0",
+    name="omniloco",
+    version="1.0.0",
     python_requires=">=3.8",
     package_dir={"": "src"},
-    packages=find_packages(where="src", include=["wheelleg*"]),
-    package_data={"wheelleg.deployment": ["drive_locks.c", "drive_locks.h"]},
-    description="Five-bar wheel-legged robot RL for Isaac Gym and MuJoCo",
+    packages=find_packages(where="src", include=["omniloco*"]),
+    package_data={"omniloco.deployment": ["drive_locks.c", "drive_locks.h"]},
+    description="OmniLoco: Sim2Real multi-morphology legged & wheel-legged RL framework with embedded C99 deployment",
 )

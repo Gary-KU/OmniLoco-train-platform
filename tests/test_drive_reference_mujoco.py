@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import torch
 
 import test_mujoco_warp_control as hook_fixture
-from wheelleg.core.control.drive_velocity_reference import DriveVelocityReference
+from omniloco.core.control.drive_velocity_reference import DriveVelocityReference
 
 
 class DriveReferenceMujocoTest(unittest.TestCase):

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from wheelleg.config import (
+from omniloco.config import (
     apply_dotted_overrides,
     deep_merge,
     list_experiments,
@@ -104,7 +104,7 @@ class ExperimentConfigTest(unittest.TestCase):
             self.assertEqual(reloaded["train"]["algorithm"]["learning_rate"], .0002)
 
     def test_named_robot_resolves_outside_working_directory(self):
-        from wheelleg.core.model.robot_spec import resolve_robot_spec
+        from omniloco.core.model.robot_spec import resolve_robot_spec
         self.assertEqual(resolve_robot_spec("wheelleg").asset_fingerprint(), resolve_robot_spec().asset_fingerprint())
 
     def test_acceptance_config_loads(self):
@@ -128,7 +128,7 @@ class ExperimentConfigTest(unittest.TestCase):
             train_res = subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "src/wheelleg/workflows/train.py"),
+                    str(ROOT / "src/omniloco/workflows/train.py"),
                     "--backend",
                     "mujoco_warp",
                     "--device",
@@ -174,7 +174,7 @@ class ExperimentConfigTest(unittest.TestCase):
             eval_res = subprocess.run(
                 [
                     sys.executable,
-                    str(ROOT / "src/wheelleg/workflows/evaluate.py"),
+                    str(ROOT / "src/omniloco/workflows/evaluate.py"),
                     "--backend",
                     "mujoco_warp",
                     "--device",

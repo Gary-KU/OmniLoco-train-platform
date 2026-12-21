@@ -11,14 +11,14 @@ import unittest
 
 import torch
 
-from wheelleg import REPO_ROOT
-from wheelleg.core.control.joint_mit import JointMITExecution
-from wheelleg.core.model.articulated_spec import ArticulatedRobotSpec, resolve_articulated_spec
-from wheelleg.core.rewards.quadruped import compute_quadruped_rewards
-from wheelleg.deployment.generic_c import export_articulated_package
-from wheelleg.learning.generic_mirror import GenericJointMirror
-from wheelleg.learning.policy import make_policy
-from wheelleg.workflows.quadruped.train import load_quadruped_recipe
+from omniloco import REPO_ROOT
+from omniloco.core.control.joint_mit import JointMITExecution
+from omniloco.core.model.articulated_spec import ArticulatedRobotSpec, resolve_articulated_spec
+from omniloco.core.rewards.quadruped import compute_quadruped_rewards
+from omniloco.deployment.generic_c import export_articulated_package
+from omniloco.learning.generic_mirror import GenericJointMirror
+from omniloco.learning.policy import make_policy
+from omniloco.workflows.quadruped.train import load_quadruped_recipe
 
 
 class QuadrupedContractTests(unittest.TestCase):

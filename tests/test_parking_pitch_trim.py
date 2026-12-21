@@ -3,9 +3,9 @@ import unittest
 
 import torch
 
-from wheelleg.core.control.parking_pitch_trim import ParkingPitchTrim
-from wheelleg.core.observations.odometry import PlanarWheelOdometry
-from wheelleg.core.model.geometry import WHEEL_RADIUS
+from omniloco.core.control.parking_pitch_trim import ParkingPitchTrim
+from omniloco.core.observations.odometry import PlanarWheelOdometry
+from omniloco.core.model.geometry import WHEEL_RADIUS
 
 
 class ParkingPitchTrimTest(unittest.TestCase):
@@ -263,11 +263,11 @@ class ParkingPitchTrimTest(unittest.TestCase):
     def test_parking_configuration_reaches_gym_adapter(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch
-        from wheelleg.backends import make_environment
+        from omniloco.backends import make_environment
         config = dict(rainforce=dict(action_interface='position_velocity_v1'), parking_pitch_trim={})
         adapter = Mock()
         module = SimpleNamespace(IsaacGymBalance=adapter)
-        with patch.dict('sys.modules', {'wheelleg.backends.isaacgym.environment': module}):
+        with patch.dict('sys.modules', {'omniloco.backends.isaacgym.environment': module}):
             result = make_environment('isaacgym', config, 1, 17)
         adapter.assert_called_once_with(config, 1, 17, 'cuda:0', 16, robot=None)
         self.assertIs(result, adapter.return_value)

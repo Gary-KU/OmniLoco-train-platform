@@ -1,6 +1,6 @@
 import unittest
 
-from wheelleg.learning.teacher_protection import validate_wheel_profile_transfer
+from omniloco.learning.teacher_protection import validate_wheel_profile_transfer
 
 
 class GuardedWheelTransferTests(unittest.TestCase):

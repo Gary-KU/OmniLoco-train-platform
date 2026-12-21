@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from wheelleg.core.rewards.motion_parking_score import score_motion_parking
+from omniloco.core.rewards.motion_parking_score import score_motion_parking
 
 
 class MotionParkingScoreTest(unittest.TestCase):

@@ -16,7 +16,7 @@
 
 ### 最终解决方案
 1. **指令前置柔化（`HeightAdaptiveSlew`）**：将前进加速斜率由 `0.60` 放柔至 `0.38 m/s²`，一阶低通时间常数 `vx_tau_s` 由 `0.12 s` 增至 `0.20 s`，消除速度阶跃激发。
-2. **速度门控洛伦兹俯仰刚度蒸馏（`src/wheelleg/workflows/v3/distill.py`）**：冻结 Encoder，将平滑、严格对称的阻尼残差直接蒸馏进纯 Actor MLP 权重（零外挂、零 C99 ABI 改动）：
+2. **速度门控洛伦兹俯仰刚度蒸馏（`src/omniloco/workflows/v3/distill.py`）**：冻结 Encoder，将平滑、严格对称的阻尼残差直接蒸馏进纯 Actor MLP 权重（零外挂、零 C99 ABI 改动）：
    $$\Delta a_w = k_p \cdot \frac{v_{\text{cmd}}^4}{v_{\text{cmd}}^4 + v_0^4} \cdot \frac{\theta - \theta_0(v_{\text{cmd}})}{1 + \left(\frac{\theta - \theta_0(v_{\text{cmd}})}{s}\right)^2}$$
    - **4 阶巴特沃斯速度门控**（`v0 = 0.14 m/s`）：静止/低速驻车时增益趋近于 `0`，彻底不干扰 ±12 mm 偏心驻车。
    - **洛伦兹大角衰减**（`s = 0.16 rad`）：大倾角冷启动时自动饱和回落，不触发轮速超限。
@@ -39,7 +39,7 @@
 - 自己手写镜像变换极易写错符号：左右髋关节在五连杆中安装方向相反（左 `-1`、右 `+1`），轮速观测是电机轴坐标（前进左负右正），但轮动作是底盘前向坐标（前进同为正）！**只要错一个负号，镜像损失就会把策略直接训废。**
 
 ### 最终解决方案
-1. **严格对合镜像变换 + 五连杆 FK 单元测试（`src/wheelleg/learning/mirror_symmetry.py` & `tests/test_wheelleg_v3_contracts.py`）**：
+1. **严格对合镜像变换 + 五连杆 FK 单元测试（`src/omniloco/learning/mirror_symmetry.py` & `tests/test_wheelleg_v3_contracts.py`）**：
    - `25D` 单帧观测：`gyro_x / gyro_z / grav_y / yaw_cmd` 取反；`hip_q - nominal` 与 `hip_dq` 左右互换并取反；电机轴轮速 `[wL, wR] -> [-wR, -wL]`；上拍动作前 4 维互换取反、后 2 维轮动作互换**不取反**。
    - `3D` Encoder 潜变量：`[+vx, -vy, +vz]`；`6D` Actor 输出：`[-a2, -a3, -a0, -a1, +a5, +a4]`。
    - 必须通过 `M(M(x)) == x` 对合校验 + 256 组随机五连杆 FK 物理等变性单元测试后才能开训！
@@ -94,7 +94,7 @@
 2. **急刹时停车减速度不生效**：旧代码要求 `vx_target == 0 && yaw_target == 0` 才启用 `stop_decel`，但松杆瞬间航向锁仍在输出微小转向纠偏，导致 `stop_decel` 被静默屏蔽，刹车软绵绵且伴随甩尾。
 3. **斜台过坎退化**：外环航向锁太硬会顶死单轮上台时的自然偏转，导致斜上台卡死在台沿。
 
-### 最终解决方案（见 `src/wheelleg/core/control/drive_locks.py` 与 `drive_locks.c`）
+### 最终解决方案（见 `src/omniloco/core/control/drive_locks.py` 与 `drive_locks.c`）
 1. **禁止仅靠角度触发追随**：只有**同时满足** `|wrap(yaw - ref)| > 12°` **且** 存在真实地形冲击（`|roll| > 3.5°` 或 `|gyro_z| > 0.45 rad/s`）时才滑移 `ref` 放行过台；平地低角速度慢漂永远不放飞、坚决拉回。
 2. **独立判定线速度停车（`linear_stop_with_yaw = True`）**：只看线速度目标是否归零/反向，不受航向微调干扰。
 3. **俯仰反冲免疫**：急刹抬头期间通过 `disturbed` 门控衰减航向积分而不改写参考航向，避免刹停后“唰的一下”甩头。
@@ -128,7 +128,7 @@
 
 ### 最终解决方案
 1. **软限速取代一刀切**：在 `30 → 36 rad/s` 区间仅线性衰减**同向继续加速力矩**（仍允许全额反向刹车），`40 rad/s` 留作极端飞车底线保护。
-2. **先做 Critic 预热再放开 Actor（`src/wheelleg/learning/guarded_resume.py`）**：续训前冻结 Actor 和 Encoder，先用新环境跑若干轮纯 Critic 价值回归，并限制 `desired_kl = 0.005`、小学习率 `5e-5` 续训，彻底杜绝微调崩坏。
+2. **先做 Critic 预热再放开 Actor（`src/omniloco/learning/guarded_resume.py`）**：续训前冻结 Actor 和 Encoder，先用新环境跑若干轮纯 Critic 价值回归，并限制 `desired_kl = 0.005`、小学习率 `5e-5` 续训，彻底杜绝微调崩坏。
 
 ---
 

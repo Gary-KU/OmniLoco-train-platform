@@ -14,18 +14,18 @@ if importlib.util.find_spec('isaacgym') is not None:
 
 import torch
 
-from wheelleg.core.control.drive_velocity_reference import DriveVelocityReference
-from wheelleg.core.control.encoder_hold import EncoderHold
-from wheelleg.core.control.parking_pitch_trim import ParkingPitchTrim
-from wheelleg.core.observations.sensors import COMMAND_SLICE, COMMAND_SCALES, build_sensor_frame
+from omniloco.core.control.drive_velocity_reference import DriveVelocityReference
+from omniloco.core.control.encoder_hold import EncoderHold
+from omniloco.core.control.parking_pitch_trim import ParkingPitchTrim
+from omniloco.core.observations.sensors import COMMAND_SLICE, COMMAND_SCALES, build_sensor_frame
 
 
 @unittest.skipUnless(GYM_AVAILABLE, 'Isaac Gym runtime is required for adapter tests')
 class GymDriveReferenceIntegrationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from wheelleg.backends.isaacgym.environment import IsaacGymBalance
-        from wheelleg.backends.isaacgym.sensor_task import SensorWheelLegged
+        from omniloco.backends.isaacgym.environment import IsaacGymBalance
+        from omniloco.backends.isaacgym.sensor_task import SensorWheelLegged
         cls.adapter, cls.sensor_adapter = IsaacGymBalance, SensorWheelLegged
 
     def state(self, kp=1.):
@@ -202,13 +202,13 @@ class GymDriveReferenceIntegrationTest(unittest.TestCase):
             with self.subTest(parking=bad):
                 s = self.allocation_state(bad, dict(kp=1.))
                 execution = SimpleNamespace(config=SimpleNamespace(feedback_period_s=.001))
-                with patch.object(self.sensor_adapter, '_allocate_buffers'), patch('wheelleg.backends.isaacgym.environment.make_execution', return_value=execution):
+                with patch.object(self.sensor_adapter, '_allocate_buffers'), patch('omniloco.backends.isaacgym.environment.make_execution', return_value=execution):
                     with self.assertRaisesRegex(ValueError, 'kinematic parking velocity'):
                         s._allocate_buffers()
         for drive in (None, dict(kp=0.)):
             s = self.allocation_state(None, drive)
             execution = SimpleNamespace(config=SimpleNamespace(feedback_period_s=.001))
-            with patch.object(self.sensor_adapter, '_allocate_buffers'), patch('wheelleg.backends.isaacgym.environment.make_execution', return_value=execution):
+            with patch.object(self.sensor_adapter, '_allocate_buffers'), patch('omniloco.backends.isaacgym.environment.make_execution', return_value=execution):
                 s._allocate_buffers()
 
 

@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 import torch
 
-from wheelleg.backends.mujoco.continuous_curriculum import ContinuousCurriculum, reset_poses
-from wheelleg.backends.mujoco.warp_environment import MujocoWarpWheelLeg
-from wheelleg.config import load_experiment_config
-from wheelleg.core.control.rainforce import RainForceConfig, RainForceActuators
-from wheelleg.core.model.robot_spec import default_robot_spec
+from omniloco.backends.mujoco.continuous_curriculum import ContinuousCurriculum, reset_poses
+from omniloco.backends.mujoco.warp_environment import MujocoWarpWheelLeg
+from omniloco.config import load_experiment_config
+from omniloco.core.control.rainforce import RainForceConfig, RainForceActuators
+from omniloco.core.model.robot_spec import default_robot_spec
 
 
 class ContinuousTests(unittest.TestCase):
@@ -73,8 +73,8 @@ class ContinuousTests(unittest.TestCase):
         torch.testing.assert_close(core.hip_startup(targets, targets)[0], targets)
 
     def test_friction_and_release_contract(self):
-        from wheelleg.core.control.rainforce import action_contract
-        from wheelleg.learning.policy import make_policy
+        from omniloco.core.control.rainforce import action_contract
+        from omniloco.learning.policy import make_policy
         cfg = load_experiment_config('continuous_locomotion_100hz')
         e = cfg['env']
         self.assertEqual(e['friction_randomization']['wheel_frictionloss_nm'], [0., .006])
@@ -147,7 +147,7 @@ class ContinuousTests(unittest.TestCase):
 
     def test_curriculum_resume_preserves_dynamics(self):
         from copy import deepcopy
-        from wheelleg.workflows.train import compatible_continuous_change
+        from omniloco.workflows.train import compatible_continuous_change
         new=deepcopy(self.e)
         new['commands'].update(command_resample_seconds=2.,zero_command_fraction=.1,yaw_speed_range=[-.6,.6])
         new['continuous_curriculum'].update(speed_limits=[.25,.4,.6,.8],duration_range_s=[2.,2.])

@@ -2,7 +2,7 @@ import math
 import unittest
 from pathlib import Path
 import importlib.util
-from wheelleg.core.control.drive_locks import DriveLocks
+from omniloco.core.control.drive_locks import DriveLocks
 
 spec = importlib.util.spec_from_file_location('drive_preview', Path(__file__).resolve().parents[1]/'scripts/drive_preview.py')
 ui = importlib.util.module_from_spec(spec)
@@ -83,7 +83,7 @@ class DriveLockTest(unittest.TestCase):
 
     def test_linear_stop_is_independent_of_yaw_only_when_requested(self):
         import torch
-        from wheelleg.core.control.commands import slew_commands
+        from omniloco.core.control.commands import slew_commands
         current=torch.tensor([[.8,0.,0.,.09],[-.8,0.,0.,.09]])
         target=torch.tensor([[0.,0.,.2,.09],[0.,0.,-.2,.09]])
         for separate,expected in [(False,.791),(True,.789)]:
@@ -150,7 +150,7 @@ class DriveLockTest(unittest.TestCase):
 
 class FeedforwardTests(unittest.TestCase):
     def test_yaw_feedforward_is_opt_in(self):
-        from wheelleg.core.control.rainforce import RainForceConfig, action_contract
+        from omniloco.core.control.rainforce import RainForceConfig, action_contract
         cfg = dict(action_interface='position_velocity_v1')
         field = 'yaw_wheel_feedforward_rad_s_per_rad_s'
         self.assertNotIn(field, action_contract(cfg))
@@ -166,7 +166,7 @@ class FeedforwardTests(unittest.TestCase):
 
     def test_sequence_with_encoder_cannot_use_firmware_slew_bypass(self):
         from unittest.mock import patch
-        from wheelleg.deployment import export_actor_c
+        from omniloco.deployment import export_actor_c
         state = dict(training_config=dict(policy=dict(policy_class='spatial_sequence_v1')),
                      legged_gym_env_config=dict(rainforce=dict(wheel_slew_nm_s=None)))
         with patch('sys.argv',['export-c','--checkpoint','ignored.pt','--output','unused']), \
@@ -194,13 +194,13 @@ class DynamicHoldTest(unittest.TestCase):
         self.assertEqual(c.pitch_lpf,-bias)
 
     def test_config_header_is_generated(self):
-        from wheelleg.deployment.sequence_c import lock_header
+        from omniloco.deployment.sequence_c import lock_header
         self.assertEqual(lock_header(),(Path(__file__).resolve().parents[1] /
-            'src/wheelleg/deployment/drive_lock_config.h').read_text())
+            'src/omniloco/deployment/drive_lock_config.h').read_text())
 
     def test_filtered_ramp_has_no_feedback_delay_and_flushes(self):
         import torch
-        from wheelleg.core.control.commands import PreviewSlew
+        from omniloco.core.control.commands import PreviewSlew
         x=torch.zeros((2,4))
         target=torch.tensor([[.8,0.,1.,.09],[-.8,0.,-1.,.09]])
         ctl=PreviewSlew(.12)

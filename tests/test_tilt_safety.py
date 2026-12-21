@@ -5,9 +5,9 @@ import unittest
 import ctypes
 import subprocess
 import torch
-from wheelleg.core.control.drive_locks import DriveLocks
-from wheelleg.deployment.sequence_c import include_safety,verify_locks
-from wheelleg.core.rewards.standing import pitch_recovery_cost
+from omniloco.core.control.drive_locks import DriveLocks
+from omniloco.deployment.sequence_c import include_safety,verify_locks
+from omniloco.core.rewards.standing import pitch_recovery_cost
 
 
 class TiltSafetyTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class TiltSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             folder=Path(td)
             self.assertTrue(include_safety(folder)['host_tests_passed'])
-            c=Path(__file__).resolve().parents[1]/'src/wheelleg/deployment/drive_locks.c'
+            c=Path(__file__).resolve().parents[1]/'src/omniloco/deployment/drive_locks.c'
             so=folder/'locks.so'
             subprocess.run(['gcc','-std=c99','-O2','-ffp-contract=off','-Wall','-Wextra','-Werror',
                             '-shared','-fPIC',str(c),'-lm','-o',str(so)],check=True)
@@ -49,7 +49,7 @@ class TiltSafetyTests(unittest.TestCase):
 class ResetTests(unittest.TestCase):
     def test_recovery_is_per_world(self):
         from types import SimpleNamespace
-        from wheelleg.backends.continuous_curriculum import ContinuousCurriculum
+        from omniloco.backends.continuous_curriculum import ContinuousCurriculum
         c=ContinuousCurriculum(dict(speed_limits=[.8],duration_range_s=[2.,2.],
             push_interval_s=3.,pass_fraction=.9,min_segments_per_direction=4,
             reset_pitch_deg=[-15,0,15],reset_roll_deg=[-4,0,4],reset_lengths_m=[.09]),

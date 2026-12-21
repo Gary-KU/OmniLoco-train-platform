@@ -1,6 +1,6 @@
 import unittest
 import torch
-from wheelleg.learning.policy import make_policy, configure_initial_exploration_std
+from omniloco.learning.policy import make_policy, configure_initial_exploration_std
 
 
 class ExplorationInitializationTest(unittest.TestCase):
